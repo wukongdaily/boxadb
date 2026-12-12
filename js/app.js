@@ -166,7 +166,7 @@ function guideModel(){
         actions: [
           { href: TUTORIAL_DOCKER, label: '▶ 看部署视频教程', kind: 'ghost' },
           { href: FNOS_REPO, label: '飞牛版仓库', kind: 'ghost' },
-          { goto: 'device', label: '去连我的盒子 →', kind: 'primary' },
+          { open: 'devices', label: '去连我的盒子 →', kind: 'primary' },
         ],
       },
       bridge: {
@@ -217,12 +217,18 @@ function guideModel(){
 function actionsHtml(actions){
   const btn = (a) => a.href
     ? `<a class="btn ${a.kind}" href="${a.href}" target="_blank" rel="noopener">${a.label}</a>`
-    : `<button class="btn ${a.kind}" type="button" data-goto="${a.goto}">${a.label}</button>`;
+    : `<button class="btn ${a.kind}" type="button" data-goto="${a.goto || ''}" data-open="${a.open || ''}">${a.label}</button>`;
   return actions.map(btn).join('');
 }
 
+// 引导页按钮的两种落点：切 tab，或直接开「我的设备」弹层。
+// 「去连我的盒子」走后者更合理：弹层里同时有已存列表（点一下就切）、
+// 内联填 IP 的新设备表单，以及扫描入口——不用再让人先去找顶部输入框。
 function bindGoto(root){
-  root.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => switchTab(b.dataset.goto));
+  root.querySelectorAll('[data-goto],[data-open]').forEach(b => b.onclick = () => {
+    if (b.dataset.open === 'devices') { openDevSheet(); return; }
+    if (b.dataset.goto) switchTab(b.dataset.goto);
+  });
 }
 
 function renderGuide(){
