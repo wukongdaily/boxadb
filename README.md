@@ -1,7 +1,7 @@
 # 盒子助手网页版 [![bilibili](https://img.shields.io/badge/B站·教程-A0AABC?style=flat&logo=bilibili&logoColor=fff&labelColor=FB7299&color=3a3a44)](https://www.bilibili.com/video/BV1RwsG6dEd9)
 
 网页版 ADB 助手，专为电视盒子 / Android TV 设计。
-**一个网页 → 连上局域网里的盒子 → 装 APK / 终端 / 遥控器 / 截图 / 重启。**
+**一个网页 → 连上局域网里的盒子 → 装 APK / 打中文 / 终端 / 遥控器 / 截图 / 重启。**
 
 按你的设备选一种用法：
 
@@ -20,6 +20,35 @@
 1. 双击桌面「BoxADB 桥接」快捷方式 → 弹窗口跑桥（保持别关）
 2. 浏览器打开 https://wukongdaily.github.io/boxadb/ ，填盒子 IP（端口 5555 自动补）→ 点「连接设备」
 3. 用完关掉那个窗口，端口立即释放，不留后台
+
+## 文字输入 · 我的设备 · 扫描局域网 🆕
+
+### 文字输入
+
+往电视上**当前聚焦的输入框**里灌中文、长文本，不用拿遥控器一个键一个键敲。
+
+- 页面**内置**了一个约 18 KB 的开源输入法 [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard)，点「一键启用」会自动装好并切成当前输入法 —— 你自己不用去找安装包、不用装 adb、盒子也不用联网下载。
+- 有的操作：发送、粘贴并发送、清空输入框、退格、全选，以及「搜索 / 完成 / 回车」三个动作按钮（框里有字就先发出去再触发动作，一步到位）。
+- 中文和 emoji 走 base64 广播，不会发成一串问号。
+- 用完点「恢复原输入法」，不会把电视的输入法留在 ADBKeyBoard 上。
+- 有一点省不掉：**先用遥控器把光标移到输入框里**，再发送。
+
+### 我的设备
+
+连过一次的盒子自动收录，下次点一下就切过去，不用再翻 IP。
+
+- 卡片带**品牌图标**、机型、安卓版本和 IP；当前连着的那台标「● 已连接」，点它是断开。
+- 支持置顶、改名、删除；弹层里也能直接填 IP 连一台新设备。
+- 走「无线调试」的设备会多标一行「📶 重启需重开无线调试」——电视重启后那个开关会自动关掉。
+- **存在哪里**：存在**打开页面的那个浏览器**里，不在服务器上。所以换浏览器、开无痕窗口、清站点数据、换一台电脑都不会有。想让手机和电脑共用同一份列表，用 [飞牛 fnOS 版](https://github.com/wukongdaily/boxadb-fnos)（它存在 NAS 上）。
+
+### 扫描局域网
+
+「我的设备」弹层里可以一键找出本网段内**已经开着调试、在 5555 端口应答**的盒子，点一下就连。
+
+- **默认没有这个按钮**，要主动打开：NAS / Docker 版加 `-e BRIDGE_SCAN=1`；电脑桥接程序设同名环境变量后再启动。没打开时界面不会出现半截控件，不是坏了。
+- 打开后范围也锁死：只扫这台机器自己所在的 /24 网段、只探 5555 一个端口，15 秒内不重复扫。
+- 为什么默认关：这个服务**没有登录密码**，开着等于任何能打开页面的人都能让这台机器扫一遍内网。**只在自家网络打开，别放到公网或多人网络。**
 
 ## NAS / Docker 版 🆕 [![bilibili](https://img.shields.io/badge/B站·视频教学docker部署-A0AABC?style=flat&logo=bilibili&logoColor=fff&labelColor=FB7299&color=3a3a44)](https://www.bilibili.com/video/BV1Bg1Ez7EUC/)
 
@@ -53,6 +82,8 @@ https://你的NAS地址:8766/
 - 默认只允许连接局域网内的设备，且这个服务本身没有登录密码 —— **不要把端口开放到公网**，只在家庭网络里用。
 - **`--network host` 不是可选项**：Docker 默认桥接会把连接来源改写成 docker0 虚拟地址，盒子上的 adb 授权就被记到那个假地址上，出现忽好忽坏的未授权；而且「无线调试」的端口广播也收不到，配对时只能手填端口。系统图形界面不支持 host 网络时，退成 `-p 8765:8765 -p 8766:8766` 也能用，只是每次都要自己抄端口。
 - 挂了 `-v boxadb-data:/data` 这个卷，重启容器不会换证书，不用反复点"继续访问"。**配对凭据也存在这里**，删卷等于重新配一次对。
+- **设备列表不在 `/data` 里**：它存在你打开页面的那个浏览器里，所以删卷不影响它、换浏览器也带不走它。
+- 想要「扫描局域网」这个按钮，在上面的 `docker run` 里加 `-e BRIDGE_SCAN=1`。默认关闭，原因见上面「扫描局域网」一节。
 - 完整参数、Docker Compose 写法和常见问题见 [INSTALL-docker.md](INSTALL-docker.md)。
 
 ## Docker Compose 部署
@@ -72,6 +103,7 @@ services:
       BRIDGE_PRIVATE_ONLY: "1"
       BRIDGE_STATE_DIR: /data
       BRIDGE_TLS_HOSTS: 192.168.66.194  # 改成你的NAS的IP地址
+      # BRIDGE_SCAN: "1"    # 想要「扫描局域网」按钮才加；默认关，见上文
       TZ: Asia/Shanghai    
 volumes:
   boxadb-data:
@@ -130,9 +162,11 @@ volumes:
 
 有飞牛 fnOS 的话，盒子助手还有常驻 NAS 的原生版 [boxadb-fnos](https://github.com/wukongdaily/boxadb-fnos)：经统一网关同源，**手机在客厅也能开网页连盒子**，不必在每台电脑另开桥。
 
-## 第三方组件致谢（均为 MIT）
+## 第三方组件致谢与许可
 
-本项目站在这些优秀开源项目的肩膀上：
+本项目站在这些优秀开源项目的肩膀上。三组东西的许可**不一样**，分开说：
+
+### 前端引擎（MIT）
 
 - **[@yume-chan/ya-webadb (Tango)](https://github.com/yume-chan/ya-webadb)** —— ADB 协议引擎，感谢 [@yume-chan](https://github.com/yume-chan)（Simon Chan）
 - **[@yume-chan/adb-daemon-webusb](https://github.com/yume-chan/ya-webadb)** —— USB 数据线直连（WebUSB）传输组件
@@ -141,9 +175,37 @@ volumes:
 
 以上均为 MIT 许可，版权声明与许可全文见 [`js/vendor/THIRD-PARTY-LICENSES.md`](js/vendor/THIRD-PARTY-LICENSES.md)。
 
+### 内置输入法 ADBKeyBoard（GPL-2.0）
+
+「文字输入」用的 [senzhk/ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard)（release v2.5-dev）**原样内置**在 `assets/ADBKeyboard.apk`，**未做任何修改**。
+
+- 它按 **GNU GPL-2.0** 分发，许可全文见 [`assets/ADBKeyboard-GPL-2.0.txt`](assets/ADBKeyboard-GPL-2.0.txt)，说明见 [`assets/ADBKeyboard-NOTICE.txt`](assets/ADBKeyboard-NOTICE.txt)，源码可从上面的仓库获取。
+- 本项目只是通过 Android 系统广播（`am broadcast -a ADB_INPUT_*`）**调用**它，两者代码不链接：本仓库自身的 MIT 许可不受它影响。
+- 它也**不会替本项目收集任何东西**：这个输入法不联网，只接收 adb 广播。
+
+### 设备品牌图标（各品牌权利人所有）
+
+`assets/brands/` 下有 **36 个品牌标志**，只用于设备列表里**标识用户设备是什么牌子**，来源如下：
+
+| 来源 | 品牌 | 许可 |
+|---|---|---|
+| [Simple Icons](https://simpleicons.org/) | 小米、索尼、Google、三星、LG、华为、荣耀、联想、亚马逊、魅族、vivo、OPPO、一加、华硕 | 图标 SVG 为 **CC0（公共领域）** |
+| Wikimedia Commons | 海信、TCL、创维、长虹、海尔、乐视、飞利浦、极米、酷开、海美迪、ONN | 见各文件在 Commons 的页面（多为商标性图像） |
+| 官方渠道 / 提供 | 夏普、PPTV、康佳、当贝、天猫、东芝、腾讯极光、斐讯、芝杜、松下、NVIDIA | 商标性图像 |
+
+三条要说清：
+
+1. **这些标志和名称归各自权利人所有**。本项目以*指示性合理使用*的方式展示，仅为告诉用户"这台是哪家的盒子"，**不代表任何官方授权、赞助或隶属关系**。
+2. **本项目自己的标识是 `assets/logo.png`（盒子助手图标）**，不使用、也不冒用上述任何品牌标志。
+3. 图标**不做改名、不改配色、不裁剪变形**，只等比缩放显示。若相关权利人希望移除某个图标，提 Issue 说明即可，我们会及时下架。
+
+完整清单与声明见 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)。
+
 ## 许可
 
-本项目以 [MIT](LICENSE) 许可开源。
+本项目自身代码以 [MIT](LICENSE) 许可开源。
+
+需要留意的是：镜像与网页里**内置分发**的 ADBKeyBoard 独立遵循其 **GPL-2.0**；`assets/brands/` 下的品牌标志归**各自商标权利人**所有，不在 MIT 授权范围内。三者的边界见上一节与 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)。
 
 ## ❤️ 想支持作者 ☕️
 <a href="https://wkdaily.cpolar.top/01" target="_blank">
