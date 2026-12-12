@@ -614,6 +614,34 @@ try {
     else ok(false, '本机没有可判定的物理网卡地址，用例无法成立');
   }
 
+  console.log('\n[局域网扫描能力门]');
+
+  // 扫描默认必须整条路径不存在：否则等于每个部署都对内网开放端口探测
+  const sc0 = await get(P_SERVER, '/scan');
+  ok(sc0.status === 404, '未开 BRIDGE_SCAN：/scan → 404（前端据此隐藏按钮）');
+  const sc0p = await get(P_SERVER, '/scan?probe=1');
+  ok(sc0p.status === 404, '未开 BRIDGE_SCAN：能力探测也 404（不会出半截控件）');
+
+  const P_SCAN = 18778;
+  run(SERVER, { BRIDGE_HOST: '127.0.0.1', BRIDGE_PORT: String(P_SCAN), BRIDGE_HTTPS_PORT: '0',
+                BRIDGE_STATE_DIR: STATE, BRIDGE_SCAN: '1' });
+  await waitUp(P_SCAN);
+  const sProbe = await get(P_SCAN, '/scan?probe=1');
+  let pj = {}; try { pj = JSON.parse(sProbe.body); } catch {}
+  ok(sProbe.status === 200 && Array.isArray(pj.devices) && pj.devices.length === 0,
+    'probe=1 只答能力、不真的扫描（devices 为空数组）');
+  ok(Array.isArray(pj.subnets), '探测会交代将被扫的网段：' + JSON.stringify(pj.subnets));
+  const sReal = await get(P_SCAN, '/scan');
+  let rj = {}; try { rj = JSON.parse(sReal.body); } catch {}
+  ok(sReal.status === 200 && Array.isArray(rj.devices) && typeof rj.scanned === 'number',
+    `真扫描可用：探测 ${rj.scanned} 个地址 → 命中 ${(rj.devices || []).length} 台，耗时 ${rj.elapsedMs}ms`);
+  const sAgain = await get(P_SCAN, '/scan');
+  ok(sAgain.status === 429, '紧接着再点 → 429 限频（防连点把桥当扫描器）');
+  ok(/扫描太频繁|还没结束/.test(sAgain.body), '限频话术可读：' + (sAgain.body || '').slice(0, 90).replace(/\s+/g, ' '));
+  ok(/IsPrivate/.test(rd('scan.go')), '扫描范围锁在本机私网网卡：不接受任意网段参数');
+  ok(sU.body.includes('scanAvailable') && /id="dev-scan"[^>]*\shidden/.test(s1b.body),
+    '扫描按钮默认 hidden，只由桥的应答放出');
+
   console.log(`\n结果: ${pass} 通过 / ${fail} 失败`);
 } catch (e) {
   console.log('测试异常：' + e.message);

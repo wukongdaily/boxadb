@@ -219,6 +219,20 @@ export function wirelessAvailable() {              // 桥是否真的实现了�
 export const pairWireless = (o) => api('/pair', o);
 export const recoverWireless = (host, quick) => api('/recover', quick ? { host, quick: true } : { host });
 
+// ── 局域网扫描：桥没开 BRIDGE_SCAN 时 /scan 是 404，界面就不该出现这个按钮 ──
+// 与配对三接口同一套判定（以应答形状为准，不按形态写死）。probe=1 只问能力、不真的扫。
+export async function scanLAN(probe) {
+  const r = await fetch(BRIDGE_BASE + '/scan' + (probe ? '?probe=1' : ''), { cache: 'no-store' });
+  if (r.status === 404 || r.status === 405) return { supported: false, status: r.status };
+  const d = await r.json().catch(() => ({}));
+  return Object.assign({ supported: r.ok || r.status === 429, status: r.status }, d);
+}
+let scanProbe = null;
+export function scanAvailable() {
+  if (!scanProbe) scanProbe = scanLAN(true).then((d) => !!(d.supported && Array.isArray(d.devices))).catch(() => false);
+  return scanProbe;
+}
+
 export async function enableTcpip(port = DEFAULT_PORT) {
   const a = requireAdb();
   try {

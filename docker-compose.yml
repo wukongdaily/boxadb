@@ -19,6 +19,9 @@ services:
       BRIDGE_HTTPS_PORT: "8766"     # 内置自签 https —— 手机/平板靠这个才可用
       BRIDGE_PRIVATE_ONLY: "1"      # 只允许隧道打到私网地址（防被当内网代理）
       BRIDGE_STATE_DIR: /data       # 证书落盘，重启不换证书
+      # 想要「扫描局域网」按钮才设 "1"：容器形态没有登录态，
+      # 开着等于任何能打开这个页面的人都能让 NAS 去扫整段 /24。默认关。
+      # BRIDGE_SCAN: "1"
 
     # 证书持久化卷：不挂也能跑，但重启换新证书需重新点「继续访问」
     volumes:

@@ -1,0 +1,208 @@
+package main
+
+// 局域网设备扫描（可选能力，默认关闭）。
+//
+// 为什么默认关：服务端形态（Docker / NAS）没有任何登录态，而开一次扫描
+// 等于让这台机器对整段 /24 发 254 次 TCP 探测。隧道那条线我们用
+// BRIDGE_PRIVATE_ONLY 收口，这条只能靠「明确打开」收口。
+//
+// 关闭时本路径直接 404，前端据此隐藏按钮——与配对能力同一套判定
+// （以桥的应答为准，绝不按形态写死），不给用户点了没反应的控件。
+//
+// 只扫 adbd 的明文端口 5555，并且只扫本机网卡所在的私网 /24：
+// 不做任意端口、不做任意网段，免得这个接口被当通用扫描器用。
+
+import (
+	"encoding/json"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	scanPort       = 5555                   // 唯一被探测的端口：adb tcpip 之后的明文端口
+	scanDialTO     = 450 * time.Millisecond // 单个目标的最长等待
+	scanWorkers    = 64                     // 并发探测数
+	scanMinGap     = 15 * time.Second       // 两次真实扫描之间的最小间隔（防连点放大）
+	scanMaxSubnets = 3                      // 最多扫几个 /24（多网卡机器上封顶）
+)
+
+var (
+	scanMu   sync.Mutex
+	scanLast time.Time
+	scanRun  bool
+)
+
+func scanEnabled() bool {
+	v := strings.TrimSpace(os.Getenv("BRIDGE_SCAN"))
+	return v == "1" || strings.EqualFold(v, "true")
+}
+
+// 本机网卡上的私网 /24 + 需要排除的自己
+func scanSubnets() (subs []string, self map[string]bool) {
+	self = map[string]bool{}
+	seen := map[string]bool{}
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return nil, self
+	}
+	for _, ifc := range ifs {
+		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := ifc.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			ipn, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			ip4 := ipn.IP.To4()
+			if ip4 == nil || !ip4.IsPrivate() {
+				continue
+			}
+			ones, bits := ipn.Mask.Size()
+			if bits != 32 || ones > 24 {
+				continue // 只处理 /24 及更宽；更窄的网段（如 /32 的 VPN 地址）扫了没意义
+			}
+			base := ip4.Mask(net.CIDRMask(24, 32))
+			key := net.IPv4(base[0], base[1], base[2], 0).String()
+			if !seen[key] {
+				seen[key] = true
+				subs = append(subs, key[:strings.LastIndex(key, ".")])
+			}
+			self[ip4.String()] = true
+		}
+	}
+	if len(subs) > scanMaxSubnets {
+		subs = subs[:scanMaxSubnets]
+	}
+	return subs, self
+}
+
+func portOpen(ip string, port int, to time.Duration) bool {
+	c, err := net.DialTimeout("tcp", net.JoinHostPort(ip, strconv.Itoa(port)), to)
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	return true
+}
+
+type scanHit struct {
+	IP   string `json:"ip"`
+	Port int    `json:"port"`
+	Kind string `json:"kind"`
+}
+
+type scanResult struct {
+	Devices   []scanHit `json:"devices"`
+	Subnets   []string  `json:"subnets"`
+	Scanned   int       `json:"scanned"`
+	ElapsedMs int64     `json:"elapsedMs"`
+	Discover  bool      `json:"discoverable"`
+	Probe     bool      `json:"probe,omitempty"`
+	Reason    string    `json:"reason,omitempty"`
+	Hint      string    `json:"hint,omitempty"`
+}
+
+func scanJSON(w http.ResponseWriter, code int, v scanResult) {
+	if v.Devices == nil {
+		v.Devices = []scanHit{}
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// GET /scan?probe=1 —— 只回答「这个桥会不会扫描」，不真的动手。
+// 前端靠它决定按钮出不出（必须看到 devices 数组才算支持）。
+func handleScan(w http.ResponseWriter, r *http.Request) {
+	subs, self := scanSubnets()
+	if r.URL.Query().Get("probe") == "1" {
+		scanJSON(w, http.StatusOK, scanResult{Subnets: subs, Probe: true, Discover: len(subs) > 0})
+		return
+	}
+	if len(subs) == 0 {
+		scanJSON(w, http.StatusOK, scanResult{Reason: "no-private-subnet",
+			Hint: "没找到本机在用的私网网段（容器网络隔离或只有 VPN 地址时会出现）"})
+		return
+	}
+
+	scanMu.Lock()
+	if scanRun {
+		scanMu.Unlock()
+		scanJSON(w, http.StatusTooManyRequests, scanResult{Subnets: subs, Discover: len(subs) > 0,
+			Reason: "scanning", Hint: "上一次扫描还没结束，稍等几秒再点"})
+		return
+	}
+	if !scanLast.IsZero() && time.Since(scanLast) < scanMinGap {
+		left := int((scanMinGap - time.Since(scanLast)).Seconds())
+		scanMu.Unlock()
+		scanJSON(w, http.StatusTooManyRequests, scanResult{Subnets: subs, Discover: len(subs) > 0,
+			Reason: "too-often", Hint: "扫描太频繁了，请 " + strconv.Itoa(left+1) + " 秒后再点"})
+		return
+	}
+	scanRun, scanLast = true, time.Now()
+	scanMu.Unlock()
+	defer func() { scanMu.Lock(); scanRun = false; scanMu.Unlock() }()
+
+	targets := make([]string, 0, 254*len(subs))
+	for _, s := range subs {
+		for i := 1; i <= 254; i++ {
+			ip := s + "." + strconv.Itoa(i)
+			if self[ip] {
+				continue
+			}
+			targets = append(targets, ip)
+		}
+	}
+
+	var (
+		mu    sync.Mutex
+		hits  []scanHit
+		wg    sync.WaitGroup
+		idx   int
+		start = time.Now()
+	)
+	next := func() (string, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if idx >= len(targets) {
+			return "", false
+		}
+		t := targets[idx]
+		idx++
+		return t, true
+	}
+	for w := 0; w < scanWorkers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				ip, ok := next()
+				if !ok {
+					return
+				}
+				if portOpen(ip, scanPort, scanDialTO) {
+					mu.Lock()
+					hits = append(hits, scanHit{IP: ip, Port: scanPort, Kind: "tcp"})
+					mu.Unlock()
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	log.Printf("lan scan: %d 个地址 / %dms → %d 台在 5555 应答", len(targets), time.Since(start).Milliseconds(), len(hits))
+	scanJSON(w, http.StatusOK, scanResult{Devices: hits, Subnets: subs, Scanned: len(targets),
+		ElapsedMs: time.Since(start).Milliseconds(), Discover: true})
+}

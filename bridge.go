@@ -294,6 +294,10 @@ func router(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/health":
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Write([]byte("boxadb bridge ok\n"))
+	// 局域网扫描是可选能力：没开 BRIDGE_SCAN 就走到后面的 404，
+	// 前端靠应答形状决定按钮出不出（与配对三接口同一套判定）
+	case r.URL.Path == "/scan" && scanEnabled():
+		handleScan(w, r)
 	case r.URL.Path == "/adb":
 		handleTunnel(w, r)
 	default:

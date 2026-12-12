@@ -17,7 +17,7 @@ WORKDIR /src
 # 无第三方依赖（纯标准库 + 自实现 RFC 6455 WS 帧），
 # 不需要 go.sum。
 COPY go.mod ./
-COPY bridge.go tls.go pairproxy.go webapp_on.go webapp_off.go runtime.go ./
+COPY bridge.go tls.go pairproxy.go webapp_on.go webapp_off.go runtime.go scan.go ./
 
 # webapp/ 只在本阶段生成，宿主机副本已被 .dockerignore 排除，
 # 避免镜像里嵌进陈旧前端。
@@ -58,11 +58,14 @@ COPY --from=build /src/pair /app/pair
 
 # 容器必须对外监听；桌面版仍默认 127.0.0.1
 # BRIDGE_PRIVATE_ONLY=1：隧道只允许私网地址（防 SSRF）
+# BRIDGE_SCAN=0：局域网扫描默认关。开了等于允许任何能打开本页的人让这台机器
+#               对整段 /24 发 TCP 探测（容器形态没有登录态），自己家里想要就设 1
 # 内置 https：自签证书 SAN 覆盖本机地址，手机需要安全上下文
 ENV BRIDGE_HOST=0.0.0.0 \
     BRIDGE_PORT=8765 \
     BRIDGE_HTTPS_PORT=8766 \
     BRIDGE_PRIVATE_ONLY=1 \
+    BRIDGE_SCAN=0 \
     BRIDGE_STATE_DIR=/data \
     BOXADB_PAIR_PORT=8770 \
     BOXADB_PAIR_DAEMON=/app/pair/daemon.js
