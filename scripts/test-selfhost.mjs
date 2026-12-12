@@ -619,6 +619,22 @@ try {
     else ok(false, '本机没有可判定的物理网卡地址，用例无法成立');
   }
 
+  console.log('\n[i18n 漏译护栏]');
+  {
+    const mod = await import(new URL('../js/i18n.js', import.meta.url).href);
+    const dict = mod.DICT, keys = Object.keys(dict);
+    const bad = keys.filter((k) => !Array.isArray(dict[k]) || dict[k].length !== 3 || dict[k].some((v) => !String(v).trim()));
+    ok(keys.length > 100 && bad.length === 0, `每个键都齐三种语言（${keys.length} 个键，缺项 ${bad.length}）` + (bad.length ? '：' + bad.slice(0, 4) : ''));
+    const src = rd('js/app.js') + rd('index.html');
+    const used = new Set();
+    for (const m of src.matchAll(/\bt\(\s*'([a-z0-9.]+)'/g)) used.add(m[1]);
+    for (const m of src.matchAll(/data-i18n(?:-ph|-title)?="([a-z0-9.]+)"/g)) used.add(m[1]);
+    const missing = [...used].filter((k) => !dict[k]);
+    ok(used.size > 60 && missing.length === 0, `代码里用到的 ${used.size} 个键全部有译文` + (missing.length ? '，缺：' + missing.slice(0, 6).join(',') : ''));
+    const twSame = keys.filter((k) => dict[k][0] === dict[k][2] && /[一-龥]/.test(dict[k][0]) && dict[k][0].length > 6);
+    ok(twSame.length <= 12, `繁体不是简单照抄简体（长句同形 ${twSame.length} 条）`);
+  }
+
   console.log('\n[跨端：设备列表存卷 + 统一 adb 钥匙]');
   // 带 sidecar 才算有这两条接口；没有就 404，前端必须退回本机存储
   const P_SHARED = 18783;

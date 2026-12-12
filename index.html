@@ -40,13 +40,13 @@
 
       <div class="conn">
         <input id="device-ip" type="text" inputmode="decimal" autocomplete="off"
-               placeholder="盒子 IP，如 192.168.66.172" spellcheck="false" />
-        <button id="connect-btn" class="btn primary">连接</button>
-        <button id="dev-btn" type="button" class="btn dev" title="保存过的盒子，点一下直接连">📱 我的设备<span id="dev-count" class="dev-badge" hidden></span></button>
+               placeholder="盒子 IP，如 192.168.66.172" data-i18n-ph="hdr.ipPh" spellcheck="false" />
+        <button id="connect-btn" class="btn primary" data-i18n="hdr.connect">连接</button>
+        <button id="dev-btn" type="button" class="btn dev" data-i18n-title="hdr.devices" title="保存过的盒子，点一下直接连"><span data-i18n="hdr.devices">📱 我的设备</span><span id="dev-count" class="dev-badge" hidden></span></button>
         <!-- 默认隐藏：仅 Pages / 桌面版且浏览器支持 WebUSB 时由 app.js 显示 -->
-        <button id="usb-toggle" type="button" class="btn subtle" hidden title="用 USB 数据线直连（需 Chrome / Edge）">🔌 USB 直连</button>
-        <button id="wl-toggle" type="button" class="btn subtle" hidden title="少数机型才需要：用配对码走无线调试，配对后自动固定 5555">📶 无线调试</button>
-        <span id="status-pill" class="pill off">未连接</span>
+        <button id="usb-toggle" type="button" class="btn subtle" hidden data-i18n="hdr.usb" data-i18n-title="hdr.usbTitle">🔌 USB 直连</button>
+        <button id="wl-toggle" type="button" class="btn subtle" hidden data-i18n="hdr.wl" data-i18n-title="hdr.wlTitle">📶 无线调试</button>
+        <span id="status-pill" class="pill off" data-i18n="pill.off">未连接</span>
         <!-- 外网口令状态：只在桥报告「需要口令」时由 app.js 放出 -->
         <button id="gate-chip" class="chip-gate" type="button" hidden title="当前不是局域网访问"></button>
       </div>
@@ -80,14 +80,14 @@
     <div class="tabs-wrap">
       <button class="tabs-arrow left" id="tabs-left" aria-label="向左滚动">‹</button>
       <nav class="tabs" id="tabs">
-        <button class="tab active" data-view="guide" id="tab-guide">🧭 新手引导</button>
-        <button class="tab" data-view="device">📺 设备信息</button>
-        <button class="tab" data-view="install">📦 安装应用</button>
-        <button class="tab" data-view="text">⌨️ 文字输入</button>
-        <button class="tab" data-view="terminal"><svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg>ADB 终端</button>
-        <button class="tab" data-view="apps">🗂 应用管理</button>
-        <button class="tab" data-view="remote">🎮 遥控器</button>
-        <button class="tab" data-view="logcat">📜 日志</button>
+        <button class="tab active" data-view="guide" id="tab-guide" data-i18n="tab.guide">🧭 新手引导</button>
+        <button class="tab" data-view="device" data-i18n="tab.device">📺 设备信息</button>
+        <button class="tab" data-view="install" data-i18n="tab.install">📦 安装应用</button>
+        <button class="tab" data-view="text" data-i18n="tab.text">⌨️ 文字输入</button>
+        <button class="tab" data-view="terminal"><svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><span data-i18n="tab.terminal">ADB 终端</span></button>
+        <button class="tab" data-view="apps" data-i18n="tab.apps">🗂 应用管理</button>
+        <button class="tab" data-view="remote" data-i18n="tab.remote">🎮 遥控器</button>
+        <button class="tab" data-view="logcat" data-i18n="tab.logcat">📜 日志</button>
       </nav>
       <button class="tabs-arrow right" id="tabs-right" aria-label="向右滚动">›</button>
     </div>
@@ -135,7 +135,7 @@
     <section class="panel hidden" id="view-text">
       <div class="panel-head">
         <h2>文字输入</h2>
-        <p class="muted">把中文 / 长文本直接打进电视上当前聚焦的输入框，比遥控器一个键一个键敲快得多。</p>
+        <p class="muted" data-i18n="ti.head">把中文 / 长文本直接打进电视上当前聚焦的输入框，比遥控器一个键一个键敲快得多。</p>
       </div>
 
       <div class="ti-box ti-setup" id="ti-setup">
@@ -143,37 +143,37 @@
         <p id="ti-sp">需要一个极小的输入法 <b>ADBKeyBoard</b>（已内置，约 18 KB，无广告、不联网）。点「启用」会自动安装并设为当前输入法。</p>
         <div class="ti-setup-actions">
           <button class="btn primary" id="ti-enable">⚡ 一键启用文字输入</button>
-          <button class="btn ghost ti-restore-btn" id="ti-restore" hidden>↩️ 恢复原输入法</button>
+          <button class="btn ghost ti-restore-btn" id="ti-restore" data-i18n="ti.restore" hidden>↩️ 恢复原输入法</button>
         </div>
       </div>
 
       <div class="ti-box">
-        <textarea id="ti-input" placeholder="输入要发送到盒子的文字…" disabled></textarea>
+        <textarea id="ti-input" placeholder="输入要发送到盒子的文字…" data-i18n-ph="ti.ph" disabled></textarea>
         <div class="ti-sendrow">
-          <button class="btn primary" id="ti-send" disabled>发送 ›</button>
-          <button class="btn ghost" id="ti-paste" disabled>📋 粘贴并发送</button>
+          <button class="btn primary" id="ti-send" data-i18n="ti.send" disabled>发送 ›</button>
+          <button class="btn ghost" id="ti-paste" data-i18n="ti.paste" disabled>📋 粘贴并发送</button>
         </div>
         <div class="ti-grp">
-          <div class="ti-glab">编辑</div>
+          <div class="ti-glab" data-i18n="ti.grpEdit">编辑</div>
           <div class="ti-chips">
-            <button class="ti-chip" id="ti-clear" title="清空电视输入框里已输入的内容">清空输入框</button>
-            <button class="ti-chip" id="ti-back" title="删除一个字符">退格 ⌫</button>
-            <button class="ti-chip" id="ti-selectall" title="全选当前输入框内容">全选</button>
+            <button class="ti-chip" id="ti-clear" data-i18n="ti.clear" data-i18n-title="ti.clearTitle" title="清空电视输入框里已输入的内容">清空输入框</button>
+            <button class="ti-chip" id="ti-back" data-i18n="ti.back" data-i18n-title="ti.backTitle" title="删除一个字符">退格 ⌫</button>
+            <button class="ti-chip" id="ti-selectall" data-i18n="ti.all" data-i18n-title="ti.allTitle" title="全选当前输入框内容">全选</button>
           </div>
         </div>
         <div class="ti-grp">
-          <div class="ti-glab">动作（发送文字并触发输入框的按钮）</div>
+          <div class="ti-glab" data-i18n="ti.grpAct">动作（发送文字并触发输入框的按钮）</div>
           <div class="ti-chips">
-            <button class="ti-chip act" id="ti-search">🔍 搜索</button>
-            <button class="ti-chip act" id="ti-done">✅ 完成</button>
-            <button class="ti-chip act" id="ti-enter">⏎ 回车</button>
+            <button class="ti-chip act" id="ti-search" data-i18n="ti.search">🔍 搜索</button>
+            <button class="ti-chip act" id="ti-done" data-i18n="ti.done">✅ 完成</button>
+            <button class="ti-chip act" id="ti-enter" data-i18n="ti.enter">⏎ 回车</button>
           </div>
         </div>
-        <div class="ti-hint">💡 先用<b>遥控器</b>把光标移到电视上的输入框再发送。发多了用「清空 / 退格」直接删，<b>不用退回原输入法</b>。</div>
+        <div class="ti-hint" data-i18n="ti.hint">💡 先用<b>遥控器</b>把光标移到电视上的输入框再发送。发多了用「清空 / 退格」直接删，<b>不用退回原输入法</b>。</div>
         <div class="ti-imeline" id="ti-imelabel">当前输入法：<code>—</code></div>
       </div>
 
-      <p class="ti-credit">文字输入基于开源 <b>ADBKeyBoard</b>（GPL-2.0，© senzhk），已内置于本应用。</p>
+      <p class="ti-credit" data-i18n="ti.credit">文字输入基于开源 <b>ADBKeyBoard</b>（GPL-2.0，© senzhk），已内置于本应用。</p>
     </section>
 
     <!-- 应用管理 -->
@@ -408,21 +408,21 @@
        所以要给导出入口。不做跨端承诺——那需要服务端身份，属于 NAS/Docker 版。 -->
   <div id="dev-modal" hidden>
     <div class="dev-sheet" role="dialog" aria-label="我的设备">
-      <div class="dev-head"><span>我的设备 · <span class="dev-sub-muted" id="dev-scope">存在这台电脑的浏览器里</span></span><span class="dev-x" id="dev-close" title="关闭">×</span></div>
+      <div class="dev-head"><span><b data-i18n="dev.title">我的设备</b> · <span class="dev-sub-muted" id="dev-scope">存在这台电脑的浏览器里</span></span><span class="dev-x" id="dev-close" title="关闭">×</span></div>
       <!-- 默认 hidden：只有桥应答 /scan 支持时才由 app.js 放出（没开 BRIDGE_SCAN 的部署看不到这个按钮） -->
-      <button class="dev-scan" id="dev-scan" hidden>🔍 扫描局域网</button>
-      <div class="dev-scanhint" id="dev-scanhint" hidden>正在扫描本机所在网段的 5555 端口…</div>
+      <button class="dev-scan" id="dev-scan" data-i18n="dev.scan" hidden>🔍 扫描局域网</button>
+      <div class="dev-scanhint" id="dev-scanhint" data-i18n="dev.scanHint" hidden>正在扫描本机所在网段的 5555 端口…</div>
       <div id="dev-found" hidden></div>
       <p class="dev-keyhint" id="dev-keyhint" hidden></p>
       <div id="dev-list"></div>
       <div id="dev-addwrap">
-        <button class="dev-add" id="dev-add">＋ 添加新设备</button>
+        <button class="dev-add" id="dev-add" data-i18n="dev.add">＋ 添加新设备</button>
         <div class="dev-addform" id="dev-addform" hidden>
           <div class="dev-addrow">
-            <input id="dev-new-ip" type="text" inputmode="decimal" autocomplete="off" class="dev-new-input" placeholder="盒子 IP，如 192.168.66.172" />
-            <button class="btn primary" id="dev-new-connect">连接</button>
+            <input id="dev-new-ip" type="text" inputmode="decimal" autocomplete="off" class="dev-new-input" placeholder="盒子 IP，如 192.168.66.172" data-i18n-ph="hdr.ipPh" />
+            <button class="btn primary" id="dev-new-connect" data-i18n="hdr.connect">连接</button>
           </div>
-          <div class="dev-add-cancel" id="dev-add-cancel">取消</div>
+          <div class="dev-add-cancel" id="dev-add-cancel" data-i18n="dev.cancel">取消</div>
         </div>
       </div>
     </div>
@@ -446,8 +446,8 @@
   <div id="gate-modal" hidden>
     <div class="modal-card gate-card">
       <div class="gate-ic">🔒</div>
-      <h3 id="gate-title">这个地址不是从家里网络打开的</h3>
-      <p id="gate-desc">你像是通过内网穿透或公网地址在访问。盒子助手能把这台机器变成进入你家盒子的通道，所以这种来源要先输口令。局域网里打开则完全不会看到这一屏。</p>
+      <h3 id="gate-title" data-i18n="gt.title">这个地址不是从家里网络打开的</h3>
+      <p id="gate-desc" data-i18n="gt.desc">你像是通过内网穿透或公网地址在访问。盒子助手能把这台机器变成进入你家盒子的通道，所以这种来源要先输口令。局域网里打开则完全不会看到这一屏。</p>
       <div class="pin" id="gate-pin">
         <input type="tel" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="口令第 1 位" />
         <input type="tel" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="口令第 2 位" />
@@ -456,11 +456,11 @@
         <input type="tel" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="口令第 5 位" />
         <input type="tel" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="口令第 6 位" />
       </div>
-      <p class="gate-sub">6 位口令，由部署的人写在容器的 <code>BRIDGE_PASS</code> 里</p>
+      <p class="gate-sub" data-i18n="gt.sub">6 位口令，由部署的人写在容器的 <code>BRIDGE_PASS</code> 里</p>
       <p class="gate-err" id="gate-err" hidden></p>
-      <button id="gate-ok" class="btn primary">解锁</button>
-      <button id="gate-lan" class="btn subtle" type="button">我明明是在局域网打开的，为什么被拦？</button>
-      <p class="gate-tip" id="gate-tip" hidden>NAS 前面套了反代（群晖 / 极空间的网关）时，来源地址会变成 127.0.0.1 之外的那台代理机；部署的人需要给容器加 <code>BRIDGE_TRUST_PROXY=1</code>，否则只能换个入口访问。</p>
+      <button id="gate-ok" class="btn primary" data-i18n="gt.unlock">解锁</button>
+      <button id="gate-lan" class="btn subtle" type="button" data-i18n="gt.lanQ">我明明是在局域网打开的，为什么被拦？</button>
+      <p class="gate-tip" id="gate-tip" data-i18n="gt.lanTip" hidden>NAS 前面套了反代（群晖 / 极空间的网关）时，来源地址会变成 127.0.0.1 之外的那台代理机；部署的人需要给容器加 <code>BRIDGE_TRUST_PROXY=1</code>，否则只能换个入口访问。</p>
     </div>
   </div>
 
