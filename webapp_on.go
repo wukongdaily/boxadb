@@ -84,3 +84,7 @@ func privateOnlyDefault() bool { return true }
 
 // 自托管默认开内置 https（8766）：手机需要安全上下文；BRIDGE_HTTPS_PORT=0 可关。
 func httpsDefault() string { return "8766" }
+
+// 服务端形态默认关扫描：容器对局域网开放、又没有任何登录，
+// 开着等于任何能打开页面的人都能让这台 NAS 扫一遍内网。要用得显式 BRIDGE_SCAN=1。
+func scanDefault() bool { return false }

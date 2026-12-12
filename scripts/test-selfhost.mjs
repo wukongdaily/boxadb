@@ -188,6 +188,11 @@ try {
   await waitUp(P_DESKTOP);
   const d1 = await get(P_DESKTOP, '/health'); ok(d1.status === 200 && d1.body.includes('boxadb bridge ok'), '/health 200');
   const d2 = await get(P_DESKTOP, '/'); ok(d2.status === 404, '根路径 404（桌面版不发网页 ✓ 无变化）');
+  // 桌面形态扫描默认开：双击启动的桥不该要求用户去设环境变量，否则这功能等于不存在
+  const dScan = await get(P_DESKTOP, '/scan?probe=1');
+  let djs = {}; try { djs = JSON.parse(dScan.body); } catch {}
+  ok(dScan.status === 200 && Array.isArray(djs.devices),
+    '桌面桥默认开扫描（probe 得到 devices 数组，无需 BRIDGE_SCAN）');
   const d2b = await get(P_DESKTOP, '/index.html'); ok(d2b.status === 404, '桌面版不吐任何前端文件 ✓');
   ok(/https 已关闭/.test(spawnedLog(0)), '桌面版默认不开 https（不多监听一个端口）');
   const d3 = await probeTunnelStatus(P_DESKTOP, '8.8.8.8', '5555');
@@ -621,6 +626,12 @@ try {
   ok(sc0.status === 404, '未开 BRIDGE_SCAN：/scan → 404（前端据此隐藏按钮）');
   const sc0p = await get(P_SERVER, '/scan?probe=1');
   ok(sc0p.status === 404, '未开 BRIDGE_SCAN：能力探测也 404（不会出半截控件）');
+  // 默认值必须能被显式覆盖（两种形态都要能反向关掉）
+  const P_OFF = 18780;
+  run(DESKTOP, { BRIDGE_PORT: String(P_OFF), BRIDGE_HTTPS_PORT: '0', BRIDGE_SCAN: '0' });
+  await waitUp(P_OFF);
+  const scOff = await get(P_OFF, '/scan');
+  ok(scOff.status === 404, '桌面版显式 BRIDGE_SCAN=0 → 照样 404（默认值可覆盖）');
 
   const P_SCAN = 18778;
   run(SERVER, { BRIDGE_HOST: '127.0.0.1', BRIDGE_PORT: String(P_SCAN), BRIDGE_HTTPS_PORT: '0',

@@ -1,10 +1,10 @@
 package main
 
-// 局域网设备扫描（可选能力，默认关闭）。
+// 局域网设备扫描。默认值按形态走（桌面开、常驻 NAS 关，理由见 webapp_off.go/on.go）。
 //
-// 为什么默认关：服务端形态（Docker / NAS）没有任何登录态，而开一次扫描
+// 为什么服务端形态默认关：容器没有任何登录态，而开一次扫描
 // 等于让这台机器对整段 /24 发 254 次 TCP 探测。隧道那条线我们用
-// BRIDGE_PRIVATE_ONLY 收口，这条只能靠「明确打开」收口。
+// BRIDGE_PRIVATE_ONLY 收口，这条靠「默认关 + 显式 BRIDGE_SCAN=1」收口。
 //
 // 关闭时本路径直接 404，前端据此隐藏按钮——与配对能力同一套判定
 // （以桥的应答为准，绝不按形态写死），不给用户点了没反应的控件。
@@ -38,9 +38,17 @@ var (
 	scanRun  bool
 )
 
+// 默认值随形态不同（见 webapp_on.go / webapp_off.go 的 scanDefault），
+// BRIDGE_SCAN 显式设 1 或 0 都能覆盖。
 func scanEnabled() bool {
 	v := strings.TrimSpace(os.Getenv("BRIDGE_SCAN"))
-	return v == "1" || strings.EqualFold(v, "true")
+	switch v {
+	case "":
+		return scanDefault()
+	case "1":
+		return true
+	}
+	return strings.EqualFold(v, "true")
 }
 
 // 本机网卡上的私网 /24 + 需要排除的自己

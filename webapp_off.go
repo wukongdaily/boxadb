@@ -12,3 +12,8 @@ func privateOnlyDefault() bool { return false }
 
 // 桌面默认不开 https：Pages 本来就是 https，桥只需回环明文 ws（要开用 BRIDGE_HTTPS_PORT）。
 func httpsDefault() string { return "0" }
+
+// 桌面形态默认开扫描：桥是用户自己双击启动的，而同一个桥的 /adb 隧道默认就能
+// 连任意 host:port（privateOnlyDefault=false），多一个「只探 5555」的扫描不新增风险；
+// 反过来若默认关，双击启动的用户永远碰不到这个功能（没人会去设环境变量）。
+func scanDefault() bool { return true }
