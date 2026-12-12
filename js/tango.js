@@ -1,6 +1,7 @@
 import * as adb from './vendor/adb.js';
 import * as stream from './vendor/stream-extra.js';
 import CredentialStore from './vendor/adb-credential-web.js';
+import { t } from './i18n.js';
 import { unzipSync } from './vendor/fflate.js';
 
 // 桥地址：Pages 场景固定连本机 127.0.0.1:8765。
@@ -722,15 +723,15 @@ export async function fetchDevice(ip) {
   const safe = async (fn, dflt) => { try { return await fn(); } catch { return dflt; } };
 
   const brand = (await safe(async () => gp('ro.product.brand'), '')) || (await safe(async () => gp('ro.product.manufacturer'), '')) || '未知';
-  const model = (await safe(async () => gp('ro.product.model'), '')) || '未知';
+  const model = (await safe(async () => gp('ro.product.model'), '')) || t('info.unknown');
   const release = await safe(async () => gp('ro.build.version.release'), '');
   const sdk = await safe(async () => gp('ro.build.version.sdk'), '');
   const abilist64 = await safe(async () => gp('ro.product.cpu.abilist64'), '');
-  const arch = abilist64 ? '64 位' : '32 位';
-  let cpu = await safe(() => detectCpu(), '未知');
-  let resolution = '未知';
+  const arch = abilist64 ? t('info.64') : t('info.32');
+  let cpu = await safe(() => detectCpu(), t('info.unknown'));
+  let resolution = t('info.unknown');
   const resM = (await safe(async () => shell('wm size'), '')).match(/(\d+)x(\d+)/); if (resM) resolution = `${resM[1]} × ${resM[2]}`;
-  const osName = release ? `Android ${release}${sdk ? '（SDK ' + sdk + '）' : ''}` : '未知';
+  const osName = release ? 'Android ' + release + (sdk ? t('info.sdk') + sdk + t('info.sdk2') : '') : t('info.unknown');
 
   // 存储
   let storageText = '—', storagePct = 0;
@@ -738,21 +739,21 @@ export async function fetchDevice(ip) {
     // 优先 dumpsys diskstats（A11+ 非 root 也能读），失败再回退 df
     let p = parseDiskstats(await shell('dumpsys diskstats 2>/dev/null'));
     if (!p) p = parseDf(await shell('df /data 2>/dev/null || df /data/media 2>/dev/null || df'));
-    if (p) { storageText = `已用 ${fmtKB(p.used)} / 共 ${fmtKB(p.total)}（剩 ${fmtKB(p.avail)}）`; storagePct = p.pct; }
+    if (p) { storageText = t('di.used2') + fmtKB(p.used) + t('di.totalOf') + fmtKB(p.total) + t('di.left') + fmtKB(p.avail) + t('di.left2'); storagePct = p.pct; }
   }, null);
 
   // 内存
   let mem = '—';
   await safe(async () => {
     const m = parseMeminfo(await shell('cat /proc/meminfo'));
-    if (m) mem = `可用 ${fmtKB(m.avail)} / 共 ${fmtKB(m.total)}`;
+    if (m) mem = t('info.avail') + fmtKB(m.avail) + t('di.totalOf') + fmtKB(m.total);
   }, null);
 
   // 已装第三方应用数
   let appCount = '—';
   await safe(async () => {
     const n = (await shell('pm list packages -3')).split('\n').filter(l => l.startsWith('package:')).length;
-    appCount = n + ' 个';
+    appCount = n + t('info.count');
   }, null);
 
   // 运行时长
@@ -763,7 +764,7 @@ export async function fetchDevice(ip) {
   }, null);
 
   // GPU（多来源兜底：GLES/Vulkan 行 → ro.hardware.vulkan/egl 家族）
-  let gpu = '未知';
+  let gpu = t('info.unknown');
   await safe(async () => {
     let name = parseGpu(await shell('dumpsys SurfaceFlinger 2>/dev/null | grep -iE "GLES:|Vulkan:" | head -1'));
     if (!name) {
@@ -819,7 +820,7 @@ function fmtKB(kib){ if(!Number.isFinite(kib)||kib<=0) return '—';
   if(kib>=1048576) return (kib/1048576).toFixed(kib>=10485760?0:1)+' GB';
   if(kib>=1024) return Math.round(kib/1024)+' MB'; return kib+' KB'; }
 function fmtUptime(sec){ const d=Math.floor(sec/86400),h=Math.floor(sec%86400/3600),m=Math.floor(sec%3600/60);
-  if(d>0) return `${d} 天 ${h} 小时`; if(h>0) return `${h} 小时 ${m} 分`; return `${m} 分钟`; }
+  if(d>0) return d + t('info.day') + h + t('info.hour'); if(h>0) return h + t('info.hour') + m + t('info.min'); return m + t('info.min2'); }
 function parseGpu(out){ const m=(out||'').match(/(?:GLES|Vulkan):\s*(.+)/i); if(!m) return '';
   const parts=m[1].split(',').map(s=>s.trim()).filter(Boolean); return parts[1]||parts[0]||''; }
 

@@ -113,27 +113,27 @@
       <div class="panel-head has-action">
         <div>
           <h2>安装应用</h2>
-          <p class="muted">拖入或选择安装包，自动识别 <code>.apk</code> / <code>.xapk</code> / <code>.apkm</code> 支持流式安装，不占盒子存储。</p>
+          <p class="muted" data-i18n="in.head">拖入或选择安装包，自动识别 <code>.apk</code> / <code>.xapk</code> / <code>.apkm</code> 支持流式安装，不占盒子存储。</p>
         </div>
-        <a class="btn ghost rec-entry" href="https://wukongdaily.github.io/resources.html" target="_blank" rel="noopener">🎯 推荐安装</a>
+        <a class="btn ghost rec-entry" href="https://wukongdaily.github.io/resources.html" target="_blank" rel="noopener" data-i18n="in.rec">🎯 推荐安装</a>
       </div>
 
       <div class="dropzone" id="dropzone" tabindex="0">
         <svg viewBox="0 0 24 24" class="dz-icon" aria-hidden="true"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
-        <p class="dz-title">把安装包拖到这里</p>
-        <p class="muted">或</p>
-        <button class="btn ghost" id="pick-files">选择文件</button>
-        <p class="dz-extra">手头没有安装包？去 <a href="https://wukongdaily.github.io/resources.html" target="_blank" rel="noopener">推荐安装</a> 挑现成的（含 XAPK / APKM 合集）</p>
+        <p class="dz-title" data-i18n="in.dropTitle">把安装包拖到这里</p>
+        <p class="muted" data-i18n="in.or">或</p>
+        <button class="btn ghost" id="pick-files" data-i18n="in.pick">选择文件</button>
+        <p class="dz-extra" data-i18n="in.dropExtra">手头没有安装包？去 <a href="https://wukongdaily.github.io/resources.html" target="_blank" rel="noopener">推荐安装</a> 挑现成的（含 XAPK / APKM 合集）</p>
         <input type="file" id="file-input" accept=".apk,.xapk,.apks,.apkm,application/vnd.android.package-archive" multiple hidden />
       </div>
 
       <ul class="queue" id="install-queue" aria-live="polite"></ul>
 
       <div class="queue-bar">
-        <span id="queue-summary" class="muted">队列为空</span>
+        <span id="queue-summary" class="muted" data-i18n="in.queueEmpty">队列为空</span>
         <span class="spacer"></span>
-        <button class="btn primary" id="install-all" disabled>▶ 全部安装</button>
-        <button class="btn ghost" id="clear-queue" disabled>清空</button>
+        <button class="btn primary" id="install-all" data-i18n="in.installAll" disabled>▶ 全部安装</button>
+        <button class="btn ghost" id="clear-queue" data-i18n="in.clear" disabled>清空</button>
       </div>
     </section>
 
@@ -186,18 +186,18 @@
     <section class="panel hidden" id="view-apps">
       <div class="panel-head">
         <h2>应用管理</h2>
-        <p class="muted">第三方应用可卸载；系统应用不可卸载，仅可禁用（可随时启用恢复）。</p>
+        <p class="muted" data-i18n="ap.head">第三方应用可卸载；系统应用不可卸载，仅可禁用（可随时启用恢复）。</p>
       </div>
       <div class="apps-toolbar">
-        <div class="seg" id="apps-scope" role="tablist" aria-label="应用分组">
-          <button class="seg-btn active" data-scope="third" role="tab" aria-selected="true">第三方应用</button>
-          <button class="seg-btn" data-scope="system" role="tab" aria-selected="false">系统应用</button>
+        <div class="seg" id="apps-scope" role="tablist" aria-label="应用分组" data-i18n-title="ap.groupAria">
+          <button class="seg-btn active" data-scope="third" role="tab" aria-selected="true" data-i18n="ap.third">第三方应用</button>
+          <button class="seg-btn" data-scope="system" role="tab" aria-selected="false" data-i18n="ap.system">系统应用</button>
         </div>
-        <button class="btn" id="refresh-apps">↻ 刷新列表</button>
-        <input id="app-search" class="search" type="search" placeholder="搜索应用名或包名" />
+        <button class="btn" id="refresh-apps" data-i18n="ap.refresh">↻ 刷新列表</button>
+        <input id="app-search" class="search" type="search" placeholder="搜索应用名或包名" data-i18n-ph="ap.searchPh" />
       </div>
       <div id="apps-body">
-        <div class="empty"><span>未连接设备 — 连接后将在此显示应用列表。</span></div>
+        <div class="empty"><span data-i18n="ap.empty">未连接设备 — 连接后将在此显示应用列表。</span></div>
       </div>
     </section>
 
@@ -205,17 +205,17 @@
     <section class="panel hidden" id="view-remote">
       <div class="panel-head">
         <h2>遥控器</h2>
-        <p class="muted">把手机 / 电脑变成盒子遥控器。</p>
+        <p class="muted" data-i18n="rm.head">把手机 / 电脑变成盒子遥控器。</p>
       </div>
       <div class="remote-wrap">
         <div class="remote">
           <div class="remote-top">
-            <button class="rkey power" data-key="26" title="电源/待机">⏻</button>
-            <button class="rkey" data-key="138" title="Info">ⓘ</button>
+            <button class="rkey power" data-key="26" data-i18n-title="rm.power" title="电源/待机">⏻</button>
+            <button class="rkey" data-key="138" data-i18n-title="rm.info" title="Info">ⓘ</button>
           </div>
           <div class="vol-row">
-            <button class="rkey" data-key="24" title="音量 +">＋</button>
-            <button class="rkey" data-key="25" title="音量 −">－</button>
+            <button class="rkey" data-key="24" data-i18n-title="rm.volUp" title="音量 +">＋</button>
+            <button class="rkey" data-key="25" data-i18n-title="rm.volDown" title="音量 −">－</button>
           </div>
           <div class="dpad">
             <button class="dp up"    data-key="19">▲</button>
@@ -225,22 +225,22 @@
             <button class="dp down"  data-key="20">▼</button>
           </div>
           <div class="nav-row center">
-            <button class="rkey" data-key="4" title="返回">↩</button>
-            <button class="rkey" data-key="3" title="Home">🏠</button>
-            <button class="rkey" data-key="82" title="Menu">☰</button>
+            <button class="rkey" data-key="4" data-i18n-title="rm.back" title="返回">↩</button>
+            <button class="rkey" data-key="3" data-i18n-title="rm.home" title="Home">🏠</button>
+            <button class="rkey" data-key="82" data-i18n-title="rm.menu" title="Menu">☰</button>
           </div>
           <div class="media-row center">
-            <button class="rkey" data-key="88" title="上一曲">⏮</button>
-            <button class="rkey" data-key="85" title="播放/暂停">⏯</button>
-            <button class="rkey" data-key="87" title="下一曲">⏭</button>
+            <button class="rkey" data-key="88" data-i18n-title="rm.prev" title="上一曲">⏮</button>
+            <button class="rkey" data-key="85" data-i18n-title="rm.play" title="播放/暂停">⏯</button>
+            <button class="rkey" data-key="87" data-i18n-title="rm.next" title="下一曲">⏭</button>
           </div>
         </div>
 
         <div class="device-actions">
-          <h3>设备操作</h3>
-          <button class="btn action" data-act="screenshot">📸 截屏并下载</button>
+          <h3 data-i18n="rm.actions">设备操作</h3>
+          <button class="btn action" data-act="screenshot" data-i18n="rm.shot">📸 截屏并下载</button>
           <button class="btn action" data-act="ntpfix" title="把时间服务器和网络探测改成国内可用地址，写完需重启一次生效">🕒 一键修改NTP并重启</button>
-          <button class="btn action" data-act="reboot">🔄 重启</button>
+          <button class="btn action" data-act="reboot" data-i18n="rm.reboot">🔄 重启</button>
         </div>
       </div>
     </section>
@@ -249,7 +249,7 @@
     <section class="panel hidden" id="view-terminal">
       <div class="panel-head">
         <h2>ADB 终端</h2>
-        <p class="muted">交互式 shell（真 PTY）。支持上下方向键翻历史记录、TAB 键自动补全命令</p>
+        <p class="muted" data-i18n="tm.head">交互式 shell（真 PTY）。支持上下方向键翻历史记录、TAB 键自动补全命令</p>
       </div>
       <div class="terminal" id="term"></div>
     </section>
@@ -258,14 +258,14 @@
     <section class="panel hidden" id="view-logcat">
       <div class="panel-head">
         <h2>实时日志 (logcat)</h2>
-        <p class="muted">抓盒子系统日志，按标签/优先级过滤，支持下载。</p>
+        <p class="muted" data-i18n="lg.head">抓盒子系统日志，按标签/优先级过滤，支持下载。</p>
       </div>
       <div class="log-toolbar">
-        <button class="btn" id="log-start">▶ 开始</button>
-        <button class="btn" id="log-stop">⏹ 停止</button>
-        <button class="btn ghost" id="log-clear">🗑 清屏</button>
-        <input id="log-filter" class="search" type="search" placeholder="过滤关键字 / TAG" />
-        <button class="btn ghost" id="log-download">⬇ 下载</button>
+        <button class="btn" id="log-start" data-i18n="lg.start">▶ 开始</button>
+        <button class="btn" id="log-stop" data-i18n="lg.stop">⏹ 停止</button>
+        <button class="btn ghost" id="log-clear" data-i18n="lg.clear">🗑 清屏</button>
+        <input id="log-filter" class="search" type="search" placeholder="过滤关键字 / TAG" data-i18n-ph="lg.filterPh" />
+        <button class="btn ghost" id="log-download" data-i18n="lg.download">⬇ 下载</button>
       </div>
       <div class="log-body"><pre id="log-out">// 日志输出区（待接入）。未连接时为空。</pre></div>
     </section>
@@ -274,22 +274,22 @@
     <section class="panel hidden" id="view-device">
       <div class="panel-head">
         <h2>设备信息</h2>
-        <p class="muted">已连接设备的只读信息。</p>
+        <p class="muted" data-i18n="di.head">已连接设备的只读信息。</p>
       </div>
       <div class="info-grid" id="info-grid">
         <div class="info-item"><span class="k">CPU</span><span class="v" id="i-cpu">—</span></div>
         <div class="info-item"><span class="k">GPU</span><span class="v" id="i-gpu">—</span></div>
-        <div class="info-item"><span class="k">型号</span><span class="v" id="i-model">—</span></div>
-        <div class="info-item"><span class="k">品牌</span><span class="v" id="i-brand">—</span></div>
-        <div class="info-item"><span class="k">系统 (Android)</span><span class="v" id="i-android">—</span></div>
-        <div class="info-item"><span class="k">系统架构</span><span class="v" id="i-arch">—</span></div>
-        <div class="info-item"><span class="k">内存</span><span class="v" id="i-mem">—</span></div>
-        <div class="info-item"><span class="k">分辨率</span><span class="v" id="i-res">—</span></div>
-        <div class="info-item"><span class="k">已装第三方应用</span><span class="v" id="i-appcount">—</span></div>
-        <div class="info-item"><span class="k">运行时长</span><span class="v" id="i-uptime">—</span></div>
-        <div class="info-item"><span class="k">设备日期</span><span class="v" id="i-date" title="盒子 / 电视自己的系统时钟，与电脑时间无关">—</span></div>
+        <div class="info-item"><span class="k" data-i18n="di.model">型号</span><span class="v" id="i-model">—</span></div>
+        <div class="info-item"><span class="k" data-i18n="di.brand">品牌</span><span class="v" id="i-brand">—</span></div>
+        <div class="info-item"><span class="k" data-i18n="di.android">系统 (Android)</span><span class="v" id="i-android">—</span></div>
+        <div class="info-item"><span class="k" data-i18n="di.arch">系统架构</span><span class="v" id="i-arch">—</span></div>
+        <div class="info-item"><span class="k" data-i18n="di.mem">内存</span><span class="v" id="i-mem">—</span></div>
+        <div class="info-item"><span class="k" data-i18n="di.res">分辨率</span><span class="v" id="i-res">—</span></div>
+        <div class="info-item"><span class="k" data-i18n="di.apps">已装第三方应用</span><span class="v" id="i-appcount">—</span></div>
+        <div class="info-item"><span class="k" data-i18n="di.uptime">运行时长</span><span class="v" id="i-uptime">—</span></div>
+        <div class="info-item"><span class="k" data-i18n="di.date">设备日期</span><span class="v" id="i-date" data-i18n-title="di.dateTitle" title="盒子 / 电视自己的系统时钟，与电脑时间无关">—</span></div>
         <div class="info-item wide">
-          <span class="k">存储 <span id="i-storage-pct" class="muted"></span></span>
+          <span class="k"><span data-i18n="di.storage">存储</span> <span id="i-storage-pct" class="muted"></span></span>
           <div class="storage-bar"><i id="i-storage-bar"></i></div>
           <span class="v small" id="i-storage">—</span>
         </div>

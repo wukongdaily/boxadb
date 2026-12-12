@@ -81,13 +81,14 @@ function renderStatus() {
 function renderDeviceInfo(){
   const d=state.device;
   const set=(id,v)=>{const e=$(id); if(e) e.textContent=v;};
+  $$('[data-i18n]').forEach((el) => { if (el.closest('#view-device')) el.innerHTML = t(el.dataset.i18n); });
   set('#i-model',d?.model??'—'); set('#i-brand',d?.brand??'—'); set('#i-android',d?.android??'—');
   set('#i-cpu',d?.cpu??'—'); set('#i-gpu',d?.gpu??'—'); set('#i-arch',d?.arch??'—');
   set('#i-mem',d?.mem??'—'); set('#i-res',d?.resolution??'—');
   set('#i-appcount',d?.appCount??'—'); set('#i-uptime',d?.uptime??'—'); set('#i-date',d?.date??'—');
   set('#i-storage',d?.storageText??'—');
   const pct=(d&&d.storagePct)||0;
-  const pctEl=$('#i-storage-pct'); if(pctEl) pctEl.textContent=d?`· 已用 ${pct}%`:'';
+  const pctEl=$('#i-storage-pct'); if(pctEl) pctEl.textContent=d?t('di.used')+pct+'%':'';
   const bar=$('#i-storage-bar'); if(bar){ bar.style.width=Math.min(100,pct)+'%'; bar.style.background=pct>90?'var(--danger)':(pct>70?'var(--warn)':'var(--accent)'); }
 }
 async function doConnect() {
@@ -621,25 +622,25 @@ function addFiles(files){ const ul=$('#install-queue');
   updateSummary();
 }
 function updateSummary(){ const items=$$('#install-queue .q-item'); const n=items.length; const bytes=items.reduce((s,li)=>s+((li._file&&li._file.size)||0),0);
-  const sum=$('#queue-summary'); if(sum) sum.textContent = n? `队列 ${n} 个 · ${formatBytes(bytes)}` : '队列为空';
+  const sum=$('#queue-summary'); if(sum) sum.textContent = n? t('in.queueCount')+n+t('in.queueCount2')+formatBytes(bytes) : t('in.queueEmpty');
   const all=$('#install-all'); if(all) all.disabled = n===0 || state.demo || !state.connected;
   const clr=$('#clear-queue'); if(clr) clr.disabled = n===0;
 }
 async function installOne(li){
   const file=li._file; const badge=li.querySelector('.badge'), status=li.querySelector('.status'), btn=li.querySelector('.q-install'), bar=li.querySelector('.q-bar>i');
-  if(!state.connected){ toast('请先连接盒子','warn'); return; }
-  if(state.demo){ toast('演示模式无设备，连接后才能安装','warn'); return; }
+  if(!state.connected){ toast(t('in.needDevice'),'warn'); return; }
+  if(state.demo){ toast(t('in.demoNoDevice'),'warn'); return; }
   if(li._installing) return;
-  li._installing=true; btn.disabled=true; badge.className='badge detect'; badge.textContent='安装中'; status.textContent='准备…'; bar.style.width='0';
+  li._installing=true; btn.disabled=true; badge.className='badge detect'; badge.textContent=t('in.installing'); status.textContent=t('in.preparing'); bar.style.width='0';
   try{
     const T=await tango();
     await T.installFile(file,(done,total)=>{ const p=Math.min(99,Math.round(done/((total||file.size)||1)*100)); bar.style.width=p+'%'; status.textContent=p+'%'; });
-    badge.className='badge ok'; badge.textContent='完成'; bar.style.width='100%'; status.textContent='已安装'; toast(`已安装：${file.name}`);
-  }catch(err){ badge.className='badge err'; badge.textContent='失败'; status.textContent=err.message; toast('安装失败：'+err.message,'err',4200); }
+    badge.className='badge ok'; badge.textContent=t('in.done'); bar.style.width='100%'; status.textContent=t('in.installed'); toast(t('in.installed')+'：'+file.name);
+  }catch(err){ badge.className='badge err'; badge.textContent=t('in.failed'); status.textContent=err.message; toast(t('in.failTo')+err.message,'err',4200); }
   finally{ li._installing=false; btn.disabled=false; updateSummary(); }
 }
 async function installAll(){ const items=$$('#install-queue .q-item');
-  for(const li of items){ const st=li.querySelector('.badge')?.textContent; if(st==='完成'||st==='安装中') continue; await installOne(li); } }
+  for(const li of items){ const st=li.querySelector('.badge')?.textContent; if(st===t('in.done')||st===t('in.installing')) continue; await installOne(li); } }
 function clearQueue(){ $('#install-queue').innerHTML=''; updateSummary(); }
 function bindInstall(){ const dz=$('#dropzone'), input=$('#file-input');
     // 仅 iOS：WebKit 选择器不认 .apk 的 UTI，严格 accept 会整片置灰；用 octet-stream 放开，
@@ -662,12 +663,12 @@ function bindInstall(){ const dz=$('#dropzone'), input=$('#file-input');
 
 // ── 应用管理 ───────────────────────────────────────────
 async function refreshApps(){ const body=$('#apps-body');
-  if(!state.connected){ body.innerHTML='<div class="empty">未连接设备 — 连接后将在此显示应用列表。</div>'; return; }
+  if(!state.connected){ body.innerHTML='<div class="empty">'+t('ap.empty')+'</div>'; return; }
   const demoList = state.appsScope==='system' ? DEMO_SYSTEM_APPS : DEMO_APPS;
   if(state.demo){ renderAppGrid(demoList); return; }
-  body.innerHTML='<div class="empty">正在读取应用列表…</div>';
+  body.innerHTML='<div class="empty">'+t('ap.loading')+'</div>';
   try { const T=await tango(); const apps=await T.listApps({scope:state.appsScope}); renderAppGrid(apps); }
-  catch(err){ body.innerHTML=`<div class="empty">读取失败：${escapeHtml(err.message)}</div>`; }
+  catch(err){ body.innerHTML=`<div class="empty">${t('ap.failTo')}${escapeHtml(err.message)}</div>`; }
 }
 function renderAppGrid(apps){ Icons.reset(); const q=($('#app-search').value||'').toLowerCase();
   const list=apps.filter(a=>!q||a.name.toLowerCase().includes(q)||a.pkg.toLowerCase().includes(q));
@@ -678,10 +679,10 @@ function renderAppGrid(apps){ Icons.reset(); const q=($('#app-search').value||''
     const letter=((a.name||a.pkg||'?').trim().charAt(0)||'?').toUpperCase();
     // 第三方：可卸载；系统：不可卸载，只能禁用/启用，其余三个按钮一致
     const dangerBtn = sys
-      ? (a.disabled ? '<button class="mini ok" data-act="enable">启用</button>'
-                    : '<button class="mini warn" data-act="disable">禁用</button>')
-      : '<button class="mini danger" data-act="uninstall">卸载</button>';
-    const offTag = a.disabled ? '<span class="tag-off">已禁用</span>' : '';
+      ? (a.disabled ? `<button class="mini ok" data-act="enable">${t('ap.enable')}</button>`
+                    : `<button class="mini warn" data-act="disable">${t('ap.disable')}</button>`)
+      : `<button class="mini danger" data-act="uninstall">${t('ap.uninstall')}</button>`;
+    const offTag = a.disabled ? `<span class="tag-off">${t('ap.disabledTag')}</span>` : '';
     card.innerHTML=`<div class="app-ic" data-pkg="${escapeHtml(a.pkg)}" style="background:${hue(a.pkg)};color:#fff;font-weight:700">${escapeHtml(letter)}</div><div class="app-info"><div class="app-name"><span class="app-name-t">${escapeHtml(a.name)}</span>${offTag}</div>
       <div class="app-pkg">${escapeHtml(a.pkg)}</div><div class="app-acts">
       <button class="mini" data-act="launch">启动</button><button class="mini" data-act="stop">强制停止</button>
@@ -692,7 +693,7 @@ function renderAppGrid(apps){ Icons.reset(); const q=($('#app-search').value||''
   if(state.connected && !state.demo){ requestAnimationFrame(()=>Icons.attach(g, tango)); }
 }
 async function appAction(btn,a){ const act=btn.dataset.act;
-  if(!state.connected){ toast('未连接设备','warn'); return; }
+  if(!state.connected){ toast(t('rm.notConn'),'warn'); return; }
   if(act==='uninstall' && !confirm(`确认卸载 ${a.name}？`)) return;
   if(act==='clear' && !confirm(`确认清除 ${a.name} 的数据？`)) return;
   if(act==='disable' && !confirm(`确认禁用系统应用「${a.name}」？\n\n禁用后它将停止运行并从桌面消失，可能影响相关系统功能。\n之后可在本列表点「启用」恢复。`)) return;
@@ -702,9 +703,9 @@ async function appAction(btn,a){ const act=btn.dataset.act;
     if(act==='launch') await T.launch(a.pkg);
     else if(act==='stop') await T.forceStop(a.pkg);
     else if(act==='clear') await T.clearData(a.pkg);
-    else if(act==='uninstall'){ await T.uninstall(a.pkg); toast(`已卸载 ${a.name}`); await refreshApps(); }
-    else if(act==='disable'){ await T.disableApp(a.pkg); toast(`已禁用 ${a.name}`,'warn'); await refreshApps(); }
-    else if(act==='enable'){ await T.enableApp(a.pkg); toast(`已启用 ${a.name}`); await refreshApps(); }
+    else if(act==='uninstall'){ await T.uninstall(a.pkg); toast(t('ap.uninstalled')+a.name); await refreshApps(); }
+    else if(act==='disable'){ await T.disableApp(a.pkg); toast(t('ap.disabled')+a.name,'warn'); await refreshApps(); }
+    else if(act==='enable'){ await T.enableApp(a.pkg); toast(t('ap.enabled')+a.name); await refreshApps(); }
   } catch(err){ toast(act+' 失败：'+err.message,'err'); } finally { btn.disabled=false; }
 }
 function bindApps(){ $('#refresh-apps').addEventListener('click',refreshApps);
@@ -721,26 +722,26 @@ function bindApps(){ $('#refresh-apps').addEventListener('click',refreshApps);
 // ── 遥控器 ─────────────────────────────────────────────
 function bindRemote(){
   $$('#view-remote .rkey, #view-remote .dp').forEach(btn=>btn.addEventListener('click',async()=>{
-    if(!state.connected){ toast('未连接设备','warn'); return; }
+    if(!state.connected){ toast(t('rm.notConn'),'warn'); return; }
     btn.classList.add('flash'); setTimeout(()=>btn.classList.remove('flash'),120);
     const code=btn.dataset.key, label=btn.title||btn.textContent.trim();
-    if(state.demo){ toast(`（演示）${label} → keyevent ${code}`,'info',1200); return; }
-    try { const T=await tango(); await T.keyevent(code); } catch(err){ toast('按键失败：'+err.message,'err'); }
+    if(state.demo){ toast(t('rm.demoKey')+label+' → keyevent '+code,'info',1200); return; }
+    try { const T=await tango(); await T.keyevent(code); } catch(err){ toast(t('rm.keyFail')+err.message,'err'); }
   }));
   $$('#view-remote .action').forEach(btn=>btn.addEventListener('click',()=>runDeviceAction(btn.dataset.act,btn)));
 }
 async function runDeviceAction(act,btn){
-  if(!state.connected){ toast('未连接设备','warn'); return; }
-  const names={screenshot:'截屏',reboot:'重启',ntpfix:'修改NTP'};
+  if(!state.connected){ toast(t('rm.notConn'),'warn'); return; }
+  const names={screenshot:t('rm.shotLabel'),reboot:t('rm.rebootLabel'),ntpfix:t('rm.ntpLabel')};
   const label=names[act]||act;
-  if(state.demo && act!=='ntpfix'){ toast(`（演示）${label}`,'warn'); return; }
+  if(state.demo && act!=='ntpfix'){ toast(t('rm.demoAct')+label,'warn'); return; }
   if(act==='ntpfix') return ntpFix(btn);
-  if(act==='reboot' && !confirm('确认重启盒子？')) return;
+  if(act==='reboot' && !confirm(t('rm.rebootAsk'))) return;
   btn.disabled=true;
   try { const T=await tango();
-    if(act==='screenshot'){ const blob=await T.screenshot(); downloadBlob(blob, `boxadb-${Date.now()}.png`); toast('已截屏并下载'); }
-    else if(act==='reboot'){ await T.reboot(''); toast('已发送重启'); }
-  } catch(err){ toast(label+' 失败：'+err.message,'err',4200); } finally { btn.disabled=false; }
+    if(act==='screenshot'){ const blob=await T.screenshot(); downloadBlob(blob, `boxadb-${Date.now()}.png`); toast(t('rm.shotDone')); }
+    else if(act==='reboot'){ await T.reboot(''); toast(t('rm.rebootSent')); }
+  } catch(err){ toast(label+' '+t('rm.failTo')+err.message,'err',4200); } finally { btn.disabled=false; }
 }
 function downloadBlob(blob,name){ const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); }
 
@@ -770,8 +771,8 @@ async function ntpFix(btn){
   const title = $('#ntp-title'), okBtn = $('#ntp-reboot'), verify = $('#ntp-verify'), warnEl = $('#ntp-warn');
   const results = new Map();
   renderNtpList(results);
-  title.textContent = '正在把时间和网络探测改成国内地址';
-  okBtn.disabled = true; okBtn.textContent = '🔄 重启盒子并生效';
+  title.textContent = t('ntp.title');
+  okBtn.disabled = true; okBtn.textContent = t('ntp.rebootBtn');
   verify.hidden = true; warnEl.hidden = true;
   m.hidden = false;
   btn.disabled = true;
@@ -779,7 +780,7 @@ async function ntpFix(btn){
   try {
     if (state.demo) {                       // 演示模式：只走界面，不碰设备
       for (const it of NTP_ITEMS){ await sleep(200); results.set(it.key, 'ok'); renderNtpList(results); }
-      verify.hidden = false; verify.textContent = '（演示模式）未连接真机，仅演示流程与界面。';
+      verify.hidden = false; verify.textContent = t('ntp.demo');
     } else {
       const T = await tango();
       for (const it of NTP_ITEMS){
@@ -794,13 +795,13 @@ async function ntpFix(btn){
         const got = NTP_ITEMS.map((it, i) => ({ it, v: lines[i] || '' }));
         const wrong = got.filter(g => g.v !== g.it.val);
         verify.hidden = false;
-        verify.innerHTML = '回读校验：' + got.map(g =>
-          `<code>${g.it.key}</code>=<b>${escapeHtml(g.v || '空')}</b>`).join('　');
+        verify.innerHTML = t('ntp.verify') + got.map(g =>
+          `<code>${g.it.key}</code>=<b>${escapeHtml(g.v || t('ntp.empty'))}</b>`).join('　');
         if (wrong.length){ failed += wrong.length; }
-      } catch (err){ verify.hidden = false; verify.textContent = '回读校验失败：' + err.message; }
+      } catch (err){ verify.hidden = false; verify.textContent = t('ntp.verifyFail') + err.message; }
       if (failed) warnEl.hidden = false;
     }
-    title.textContent = failed ? `有 ${failed} 项没能生效` : '已写入，重启后生效';
+    title.textContent = failed ? t('ntp.failed') + failed + t('ntp.failed2') : t('ntp.written');
     okBtn.disabled = false;
   } finally { btn.disabled = false; }
 }
@@ -809,12 +810,12 @@ function bindNtpModal(){
   const m = $('#ntp-modal'); if(!m) return;
   $('#ntp-close').onclick = () => { m.hidden = true; };
   $('#ntp-reboot').onclick = async () => {
-    const b = $('#ntp-reboot'); b.disabled = true; b.textContent = '正在发送重启…';
+    const b = $('#ntp-reboot'); b.disabled = true; b.textContent = t('ntp.rebooting');
     try {
       if (!state.demo){ const T = await tango(); await T.reboot(''); }
-      m.hidden = true; b.textContent = '🔄 重启盒子并生效';
-      toast('已发送重启，等盒子开机后重新填 IP 连接', 'ok', 4200);
-    } catch (err){ toast('重启失败：' + err.message, 'err', 4200); }
+      m.hidden = true; b.textContent = t('ntp.rebootBtn');
+      toast(t('ntp.rebooted'), 'ok', 4200);
+    } catch (err){ toast(t('ntp.rebootFail') + err.message, 'err', 4200); }
     finally { b.disabled = false; }
   };
 }
@@ -1402,10 +1403,10 @@ function bindTextTab(){
 
 // ── 日志（一次 logcat -d 抓取；连续流下一步接入）────────
 function bindLog(){
-  $('#log-start').onclick=async()=>{ if(!state.connected){toast('未连接设备','warn');return;} if(state.demo){toast('（演示）日志稍后接入','warn');return;}
-    $('#log-out').textContent='拉取中…'; try{ const T=await tango(); $('#log-out').textContent=await T.shell('logcat -d -v brief -t 400'); }catch(err){ $('#log-out').textContent='! '+err.message; } };
+  $('#log-start').onclick=async()=>{ if(!state.connected){toast(t('rm.notConn'),'warn');return;} if(state.demo){toast(t('lg.demo'),'warn');return;}
+    $('#log-out').textContent=t('lg.pull'); try{ const T=await tango(); $('#log-out').textContent=await T.shell('logcat -d -v brief -t 400'); }catch(err){ $('#log-out').textContent='! '+err.message; } };
   $('#log-clear').onclick=()=>$('#log-out').textContent='';
-  $('#log-download').onclick=()=>{ const txt=$('#log-out').textContent; if(!txt){toast('无日志','warn');return;} downloadBlob(new Blob([txt],{type:'text/plain'}),`logcat-${Date.now()}.txt`); };
+  $('#log-download').onclick=()=>{ const txt=$('#log-out').textContent; if(!txt){toast(t('lg.none'),'warn');return;} downloadBlob(new Blob([txt],{type:'text/plain'}),`logcat-${Date.now()}.txt`); };
   $('#log-filter').addEventListener('input',e=>{ /* 过滤展示下一步增强 */ });
 }
 
