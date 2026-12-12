@@ -347,7 +347,7 @@ async function finishConnect(T, ip, msg) {
   state.device = await T.fetchDevice(ip); state.connected = true; state.connectedIp = ip;
   renderDiag();
   saveConnectedDevice(ip);
-  toast(msg || '已连接');
+  toast(msg || t('pd.connected'));
   return true;
 }
 
@@ -356,7 +356,7 @@ async function autoRecover(ip) {
   let r;
   try { r = await (await tango()).recoverWireless(ip); } catch { return false; }
   if (r && r.ok) {
-    try { return await finishConnect(await tango(), ip, '已自动恢复端口并连上，不用重新配对'); }
+    try { return await finishConnect(await tango(), ip, t('pd.autoRecovered')); }
     catch { return false; }
   }
   if (r && r.need === 'enable-wireless') return waitWirelessOn(ip, r.hint);
@@ -382,8 +382,8 @@ async function waitWirelessOn(ip, hint) {
       if (cancelled || waitGen !== my) break;
       if (r2 && r2.ok) {
         ctl.close();
-        toast('检测到无线调试已打开，正在自动固定端口…', 'info', 2600);
-        try { return await finishConnect(T, ip, '已自动固定并连上，全程没用到配对码'); } catch { return false; }
+        toast(t('pd.wirelessOn'), 'info', 2600);
+        try { return await finishConnect(T, ip, t('pd.autoPinned')); } catch { return false; }
       }
       if (r2 && r2.need === 'pair') { ctl.close(); return false; }   // 确实没配过对 / 凭据失效 → 才弹表单
     }
@@ -391,7 +391,7 @@ async function waitWirelessOn(ip, hint) {
   }
   ctl.close();
   if (cancelled || waitGen !== my) return true;                    // 用户取消 / 已交给新一轮，不再多嘴
-  toast('还没检测到盒子的无线调试：确认开关已打开后，再点一次连接', 'warn', 9000);
+  toast(t('pd.noWireless'), 'warn', 9000);
   return true;
 }
 
@@ -407,11 +407,11 @@ function handleStall(why, ctx = {}) {
   if (why === 'await-allow') {
     const allow = $('#pair-allow');
     if (m && !m.hidden && allow) { allow.hidden = false; allow.scrollIntoView({ block: 'nearest' }); }
-    toast('设备已应答，正在等你在电视上点「允许 USB 调试」…', 'warn', 9000);
+    toast(t('pd.waitingAllow'), 'warn', 9000);
     return;
   }
   if (stall && m && !m.hidden) stall.hidden = false;
-  toast('这个端口是加密端口（无线调试），需要配对', 'warn', 6000);
+  toast(t('pd.tlsPort'), 'warn', 6000);
 }
 
 let pairCap = null;
@@ -436,19 +436,17 @@ async function showPortDialog(ip, reason){
   if (canPair) { try { disc = await (await tango()).discoverWireless(ip); } catch { disc = null; } }
   // NAT 容器里查不到广播：这个按钮只会让人白点，直接不显示
   if (det) det.hidden = !canPair;
-  if(title) title.textContent = reason !== 'NEED_PORT' ? '这台设备的 5555 端口没有反应'
-    : (canPair ? '这个端口不接受明文连接，需要配对' : '这个端口只接受加密连接');
+  if(title) title.textContent = reason !== 'NEED_PORT' ? t('pd.noResponse')
+    : (canPair ? t('pd.needPair') : t('pd.tlsOnly'));
   if (desc && lastRecover && lastRecover.hint) desc.innerHTML = lastRecover.hint;
   else if(desc) desc.innerHTML = reason !== 'NEED_PORT'
-    ? '多数是重启后调试端口变成了随机值（安卓 11 以上的电视常见）。填 ① 就能连；要是提示需要配对，再补 ②。我连上后会<b>自动固定成 5555</b>，以后只填 IP 就能连。'
-    : (canPair
-        ? '端口上确实有服务，但它是安卓 11+「无线调试」的加密端口。把<b>第二屏</b>的配对端口和 6 位配对码填到 ②，我配完对会<b>自动固定成 5555</b>；以后重启也只要开着无线调试就行。'
-        : '端口上确实有服务，但它是安卓 11+「无线调试」的加密端口，明文进不去。<b>当前这个版本（连的是本机/容器里的桥）还不能配对</b>：请先用电脑执行一次 <code>adb tcpip 5555</code> 把盒子端口固定下来，之后回到这里只填 IP 就能连。');
+    ? t('pd.descNoPair')
+    : (canPair ? t('pd.descPair') : t('pd.descNoBridge'));
   if(hint) hint.textContent = ip;
   if(inp) inp.value = '';
   if(pinp) pinp.value = '';
   if(cinp) cinp.value = '';
-  if(ok) ok.textContent = canPair ? '连接并固定端口' : '连接并固定端口';
+  if(ok) ok.textContent = t('pd.ok');
   const stall=$('#port-stall'); if(stall) stall.hidden = true;
   m.hidden=false;
   const first = canPair && !(inp && inp.value) ? inp
@@ -456,15 +454,15 @@ async function showPortDialog(ip, reason){
   if (first) setTimeout(()=>first.focus(), 60);
   if(cancel) cancel.onclick=()=>{ m.hidden=true; };
   if(det) det.onclick=async ()=>{
-    det.disabled=true; const t0=det.textContent; det.textContent='查找中…';
+    det.disabled=true; const t0=det.textContent; det.textContent=t('pd.detecting');
     try{
       const T=await tango(); const d=await T.discoverWireless((state.ip || $('#device-ip').value || '').trim());
       const c=(d.connect||[])[0], pp=(d.pairing||[])[0];
       if(c&&inp&&!inp.value) inp.value=c.port;
       if(pp&&pinp) pinp.value=pp.port;
-      toast(c ? `已自动填入：连接端口 ${c.port}${pp ? '、配对端口 ' + pp.port : ''}${c.paired ? '（这台配过对，② 留空即可）' : ''}` : '没查到无线调试广播：请确认电视上「无线调试」已打开，或手填端口');
-      if (disc && disc.discoverable === false) toast('当前网络环境查不到局域网广播，请手填端口', 'warn', 6000);
-    }catch(e){ toast('自动查找失败：'+(e&&e.message||e),'err',6000); }
+      toast(c ? t('pd.filled') + c.port + (pp ? t('pd.filled2') + pp.port : '') + (c.paired ? t('pd.filled3') : '') : t('pd.noBroadcast'));
+      if (disc && disc.discoverable === false) toast(t('pd.noLan'), 'warn', 6000);
+    }catch(e){ toast(t('pd.detectFail')+(e&&e.message||e),'err',6000); }
     finally{ det.disabled=false; det.textContent=t0; }
   };
   if(!ok) return;
@@ -474,17 +472,17 @@ async function showPortDialog(ip, reason){
     const code=(cinp && cinp.value || '').trim();
     const wantPair = canPair && (pairPort>0 || code.length>0);
     if (wantPair){
-      if(!(Number.isInteger(pairPort)&&pairPort>0&&pairPort<=65535)){ toast('配对端口请填 1-65535 的数字','warn'); return; }
-      if(!/^\d{6}$/.test(code)){ toast('配对码是 6 位数字（电视第二屏上那串）','warn'); return; }
-    } else if(!Number.isInteger(port) || port<1 || port>65535){ toast('端口请填 1-65535 的数字','warn'); return; }
-    ok.disabled=true; ok.textContent='处理中…';
+      if(!(Number.isInteger(pairPort)&&pairPort>0&&pairPort<=65535)){ toast(t('pd.badPairPort'),'warn'); return; }
+      if(!/^\d{6}$/.test(code)){ toast(t('pd.badCode'),'warn'); return; }
+    } else if(!Number.isInteger(port) || port<1 || port>65535){ toast(t('pd.badPort'),'warn'); return; }
+    ok.disabled=true; ok.textContent=t('pd.working');
     const stall=$('#port-stall');
     try{
       const T=await tango();
       if (wantPair){
         const r=await T.pairWireless({ host:ip, pairPort, code, connPort:(Number.isInteger(port)&&port>0)?port:undefined });
-        if (r.need==='conn-port') { toast('配对成功了，但没找到连接端口：请把 ① 的端口填上再提交一次','warn',8000); if(stall) stall.hidden=true; return; }
-        if (!r.pinned) toast(r.hint || '已配对，但端口没固定成功，正在尝试直接连接','warn',7000);
+        if (r.need==='conn-port') { toast(t('pd.noConnPort'),'warn',8000); if(stall) stall.hidden=true; return; }
+        if (!r.pinned) toast(r.hint || t('pd.notPinned'),'warn',7000);
       } else {
         await T.connect({ ip, port, onStall: (why) => handleStall(why, { stall, m }) });
         await T.enableTcpip(5555);
@@ -495,7 +493,7 @@ async function showPortDialog(ip, reason){
       state.device=await T.fetchDevice(ip); state.connected=true; state.connectedIp=ip;
       savePrefs();
       m.hidden=true;
-      toast('已固定为 5555。第一次连本页面时电视会弹「允许 USB 调试」，点允许即可', '', 9000);
+      toast(t('pd.pinned'), '', 9000);
       renderDiag();
       saveConnectedDevice(ip, true);
       const allow=$('#pair-allow'); if (allow) allow.hidden = true;
@@ -504,19 +502,19 @@ async function showPortDialog(ip, reason){
       const msg = err && err.message ? err.message : String(err);
       if (err && err.code === 'NEED_PAIRING') {
         // 填的是加密端口但没填 ②：先试已存凭据静默恢复；不行就回到同一个弹窗、聚焦 ②
-        if (await autoRecover(ip)) { m.hidden = true; ok.textContent = '连接并固定端口'; return true; }
+        if (await autoRecover(ip)) { m.hidden = true; ok.textContent = t('pd.ok'); return true; }
         showPortDialog(ip, 'NEED_PORT');
         const c2 = $('#pair-code-input'); if (c2) setTimeout(() => c2.focus(), 80);
         return;
       }
-      if (/还在等电视|允许 USB 调试/.test(msg)) { toast(msg, 'warn', 12000); ok.textContent='我点过允许了，再连一次'; ok.disabled=false; return; }
-      if (err && (err.code==='code'||err.step==='code')) toast('配对码不对或已过期：回到电视那个窗口，重新抄一遍 6 位码','err',8000);
-      else if (err && (err.code==='tls'||err.code==='cnxn')) toast('这台设备的配对已失效，请重新开一次配对窗口','err',8000);
-      else if (err && err.code==='plaintext') toast('这台设备不需要配对：直接填 IP 连接即可','warn',7000);
-      else if (err && err.code==='pair-tls') toast('连不上配对端口：请确认电视上的配对窗口还开着，端口抄的是第二屏那个','err',8000);
-      else if (err && err.code==='NEED_PORT') toast('这个端口也连不上：请确认填的是电视上当前显示的端口','err',7000);
-      else toast('还是没成功：'+msg,'err',6500);
-      ok.textContent='再试一次';
+      if (/还在等电视|允许 USB 调试/.test(msg)) { toast(msg, 'warn', 12000); ok.textContent=t('pd.retryAllow'); ok.disabled=false; return; }
+      if (err && (err.code==='code'||err.step==='code')) toast(t('pd.badCodeErr'),'err',8000);
+      else if (err && (err.code==='tls'||err.code==='cnxn')) toast(t('pd.pairExpired'),'err',8000);
+      else if (err && err.code==='plaintext') toast(t('pd.noPairNeeded'),'warn',7000);
+      else if (err && err.code==='pair-tls') toast(t('pd.pairPortFail'),'err',8000);
+      else if (err && err.code==='NEED_PORT') toast(t('pd.portFail'),'err',7000);
+      else toast(t('pd.stillFail')+msg,'err',6500);
+      ok.textContent=t('pd.tryAgain');
     }finally{
       ok.disabled=false;
       state.connecting=false; renderStatus(); if(state.connected) refreshApps();
@@ -528,16 +526,16 @@ async function doConnectUsb() {
   if (!(window.isSecureContext && window.crypto && window.crypto.subtle)) {
     showInsecureDialog(); return;
   }
-  if (state.connected) { toast('已连接；如需换连接方式，请先点上方「断开」。', 'warn'); return; }
+  if (state.connected) { toast(t('pd.usbBusy'), 'warn'); return; }
   state.connecting=true; renderStatus();
   try {
     const T=await tango();
     await T.connectUsb();
     state.device=await T.fetchDevice('USB');
     state.connected=true; state.connectedIp='';
-    toast(`已连接（USB）：${state.device.brand} ${state.device.model}`);
+    toast(t('pd.usbOk') + state.device.brand + ' ' + state.device.model);
   } catch (err) {
-    toast('USB 连接失败：'+err.message,'err',4800);
+    toast(t('pd.usbFail')+err.message,'err',4800);
   } finally { state.connecting=false; renderStatus(); if (state.connected) refreshApps(); }
 }
 function bindHeader(){

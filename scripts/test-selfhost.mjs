@@ -340,12 +340,12 @@ try {
   // 「设备没在 5555 上监听」这条分支：必须只在失败时才要端口，且不再把用户推去电脑上敲 adb
   const sPort = await get(P_SERVER, '/index.html');
   ok(/id="port-modal"[^>]*\shidden/.test(sPort.body), '端口对话框默认 hidden（平时界面里看不到端口输入）');
-  ok(sU.body.includes("err.code === 'NEED_PORT' || err.code === 'BRIDGE_UNREACHABLE'") && sU.body.includes('showPortDialog(ip, err.code)'), 'A（端口无反应）与 C（拒绝明文）都会给出填端口的机会');
+  ok(sU.body.includes("err.code === 'NEED_PORT' || err.code === 'BRIDGE_UNREACHABLE'") && /showPortDialog\(ip, err\.code\)/.test(sU.body), 'A（端口无反应）与 C（拒绝明文）都会给出填端口的机会');
   const sT = await get(P_SERVER, '/js/tango.js');
   ok(sT.body.includes('export async function enableTcpip'), 'tango.js 提供 enableTcpip（走 ADB 通道切端口）');
   ok(!sT.body.includes('请先完成 adb tcpip 5555'), '不再让用户去电脑上敲 adb（旧文案已清除）');
   ok(!sU.body.includes('目前还不支持'), '不再出现「不支持配对」这种过期文案（现在能配对了）');
-  ok((sU.body.includes("err.code==='code'") || sU.body.includes("err.code === 'code'")) && sU.body.includes('配对码不对或已过期'),
+  ok((sU.body.includes("err.code==='code'") || sU.body.includes("err.code === 'code'")) && sU.body.includes("t('pd.badCodeErr')"),
     '配对失败按落点给话：配对码不对/已过期');
   ok(/id="diag"[^>]*\shidden/.test(sPort.body), '诊断面板默认 hidden（正常用户看不到任何分类信息）');
   ok(sU.body.includes("location.search.includes('diag=1')"), '诊断面板只在 ?diag=1 时出现');
@@ -382,7 +382,7 @@ try {
         const iRow = html.indexOf('id="port-input"'), iBtn = html.indexOf('id="port-detect"'), iG2 = html.indexOf('id="pair-group"');
         ok(iBtn > iRow && iBtn < iG2, '「自动填端口」在 ① 行内（第一屏的事归第一屏）');
         ok(/>自动填端口</.test(html) && !html.includes('自动查端口'), '按钮文案为「自动填端口」，旧名已消失');
-        ok(html.includes('没查到无线调试广播') || app.includes('没查到无线调试广播'), '查不到时说清楚，不假装成功');
+        ok(app.includes("t('pd.noBroadcast')") && rd('js/i18n.js').includes('没查到无线调试广播'), '查不到时说清楚，不假装成功');
       {
         const css = rd('css/style.css');
         const zToast = +(css.match(/\.toasts\{[^}]*z-index:\s*(\d+)/) || [])[1];
@@ -436,8 +436,7 @@ try {
       ok(await runW(true, async () => ({ connect: [], pairing: [] })) === true, '桥真实现了才放开入口');
     }
     ok(app.includes('if (!(await pairAvailable())) return false'), '不支持配对的桥不会白跑一次 recover');
-    ok(app.includes("canPair ? '这个端口不接受明文连接，需要配对' : '这个端口只接受加密连接'")
-       && app.includes('还不能配对'),
+    ok(app.includes("canPair ? t('pd.needPair') : t('pd.tlsOnly')") && app.includes("t('pd.descNoBridge')"),
       '桥不支持配对时，dialog 不再只说「需要配对」把用户逼进死路，而给出可执行替代');
     ok(app.includes('.pairWireless(') && app.includes('.discoverWireless(') && app.includes('.recoverWireless('),
       '三个接口都接上了');
@@ -570,6 +569,7 @@ try {
   console.log('\n[自动填端口 · 环境自适应]');
   {
     const srcApp = rd('js/app.js');
+    const i18n = await import(new URL('../js/i18n.js', import.meta.url).href);
     const i0 = srcApp.indexOf('async function showPortDialog(');
     let dep = 0, i1 = -1;
     for (let k = srcApp.indexOf('{', i0); k < srcApp.length; k++) { if (srcApp[k] === '{') dep++; else if (srcApp[k] === '}' && --dep === 0) { i1 = k; break; } }
@@ -582,8 +582,8 @@ try {
       for (const k of ['#port-modal', '#port-title', '#port-desc', '#port-input', '#port-modal-ip', '#port-ok', '#port-cancel',
         '#pair-port-input', '#pair-code-input', '#pair-group', '#port-detect', '#pair-note', '#port-stall', '#pair-allow']) els[k] = mk();
       const $d = (x) => els[x];
-      const outer = new AF('$', 'toast', 'pairAvailable', 'tango', 'state', 'lastRecover', body + ';return showPortDialog;');
-      const fn = await outer($d, () => {}, async () => canPair, async () => ({ discoverWireless: async () => disc }), { ip: '192.168.66.122', prefs: {} }, null);
+      const outer = new AF('$', 'toast', 'pairAvailable', 'tango', 'state', 'lastRecover', 't', body + ';return showPortDialog;');
+      const fn = await outer($d, () => {}, async () => canPair, async () => ({ discoverWireless: async () => disc }), { ip: '192.168.66.122', prefs: {} }, null, i18n.t);
       await fn('192.168.66.122', 'NEED_PORT');
       return els;
     };
