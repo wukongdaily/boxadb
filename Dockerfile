@@ -17,7 +17,7 @@ WORKDIR /src
 # 无第三方依赖（纯标准库 + 自实现 RFC 6455 WS 帧），
 # 不需要 go.sum。
 COPY go.mod ./
-COPY bridge.go tls.go pairproxy.go webapp_on.go webapp_off.go runtime.go scan.go ./
+COPY bridge.go tls.go pairproxy.go webapp_on.go webapp_off.go runtime.go scan.go gate.go ./
 
 # webapp/ 只在本阶段生成，宿主机副本已被 .dockerignore 排除，
 # 避免镜像里嵌进陈旧前端。

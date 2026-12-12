@@ -653,6 +653,38 @@ try {
   ok(sU.body.includes('scanAvailable') && /id="dev-scan"[^>]*\shidden/.test(s1b.body),
     '扫描按钮默认 hidden，只由桥的应答放出');
 
+  console.log('\n[外网访问口令 BRIDGE_PASS]');
+  const P_PASS = 18781;
+  run(SERVER, { BRIDGE_HOST: '127.0.0.1', BRIDGE_PORT: String(P_PASS), BRIDGE_HTTPS_PORT: '0',
+                BRIDGE_STATE_DIR: STATE, BRIDGE_SCAN: '1', BRIDGE_PASS: '246813', BRIDGE_FORCE_REMOTE: '1' });
+  await waitUp(P_PASS);
+  const gs = await get(P_PASS, '/gate');
+  let gsj = {}; try { gsj = JSON.parse(gs.body); } catch {}
+  gs.status === 200 && gsj.required === true && gsj.unlocked === false
+    ? ok(true, '模拟穿透（BRIDGE_FORCE_REMOTE=1）→ 要求口令')
+    : ok(false, '/gate 应报 required=true，实得 ' + gs.body.slice(0, 80));
+  const adbBlocked = await get(P_PASS, '/adb?host=127.0.0.1&port=15555');
+  ok(adbBlocked.status === 401, '未解锁时开隧道 → 401（实得 ' + adbBlocked.status + '）');
+  const scanBlocked = await get(P_PASS, '/scan');
+  ok(scanBlocked.status === 401, '未解锁时扫描 → 401（实得 ' + scanBlocked.status + '）');
+  const badPass = await postJSON(P_PASS, '/gate/unlock', { pass: '000000' });
+  ok(badPass.code === 401 && /"left":5/.test(badPass.body), '错口令返回剩余次数给前端拼话术：' + badPass.body.slice(0, 60));
+  for (let i = 0; i < 5; i++) await postJSON(P_PASS, '/gate/unlock', { pass: '000000' });
+  const lockedOut = await postJSON(P_PASS, '/gate/unlock', { pass: '246813' });
+  ok(lockedOut.code === 429 && /锁定/.test(lockedOut.body), '连错 6 次后连正确口令也被锁住：' + lockedOut.body.slice(0, 70));
+  ok(!/246813/.test(lockedOut.body), '锁定响应里不回显明文口令');
+  const P_LAN = 18782;
+  run(SERVER, { BRIDGE_HOST: '127.0.0.1', BRIDGE_PORT: String(P_LAN), BRIDGE_HTTPS_PORT: '0',
+                BRIDGE_STATE_DIR: STATE, BRIDGE_PASS: '246813' });
+  await waitUp(P_LAN);
+  const gl = await get(P_LAN, '/gate');
+  let glj = {}; try { glj = JSON.parse(gl.body); } catch {}
+  ok(glj.required === false && glj.unlocked === true, '同一份口令设置下，局域网来源不受任何影响：' + gl.body.slice(0, 70));
+  // XFF 不能白信：默认不信任反代头，否则任何人都能伪装成内网地址
+  const spoof = await get(P_PASS, '/gate', { 'X-Forwarded-For': '192.168.66.20' });
+  let spj = {}; try { spj = JSON.parse(spoof.body); } catch {}
+  ok(spj.required === true, '未开 BRIDGE_TRUST_PROXY 时伪造 X-Forwarded-For 绕不过口令');
+
   console.log(`\n结果: ${pass} 通过 / ${fail} 失败`);
 } catch (e) {
   console.log('测试异常：' + e.message);

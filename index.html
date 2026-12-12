@@ -47,6 +47,8 @@
         <button id="usb-toggle" type="button" class="btn subtle" hidden title="用 USB 数据线直连（需 Chrome / Edge）">🔌 USB 直连</button>
         <button id="wl-toggle" type="button" class="btn subtle" hidden title="少数机型才需要：用配对码走无线调试，配对后自动固定 5555">📶 无线调试</button>
         <span id="status-pill" class="pill off">未连接</span>
+        <!-- 外网口令状态：只在桥报告「需要口令」时由 app.js 放出 -->
+        <button id="gate-chip" class="chip-gate" type="button" hidden title="当前不是局域网访问"></button>
       </div>
     </header>
 
@@ -439,6 +441,28 @@
   </div>
 
   <!-- 桥接服务连不上：这不是设备端口问题，填端口/配对都无从下手，所以单独给一个能照着做的弹框 -->
+  <!-- 外网访问口令：来源不是局域网时，连接 / 扫描 / 取钥匙前必须先解锁 -->
+  <div id="gate-modal" hidden>
+    <div class="modal-card gate-card">
+      <div class="gate-ic">🔒</div>
+      <h3 id="gate-title">这个地址不是从家里网络打开的</h3>
+      <p id="gate-desc">你像是通过内网穿透或公网地址在访问。盒子助手能把这台机器变成进入你家盒子的通道，所以这种来源要先输口令。局域网里打开则完全不会看到这一屏。</p>
+      <div class="pin" id="gate-pin">
+        <input type="tel" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="口令第 1 位" />
+        <input type="tel" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="口令第 2 位" />
+        <input type="tel" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="口令第 3 位" />
+        <input type="tel" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="口令第 4 位" />
+        <input type="tel" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="口令第 5 位" />
+        <input type="tel" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="口令第 6 位" />
+      </div>
+      <p class="gate-sub">6 位口令，由部署的人写在容器的 <code>BRIDGE_PASS</code> 里</p>
+      <p class="gate-err" id="gate-err" hidden></p>
+      <button id="gate-ok" class="btn primary">解锁</button>
+      <button id="gate-lan" class="btn subtle" type="button">我明明是在局域网打开的，为什么被拦？</button>
+      <p class="gate-tip" id="gate-tip" hidden>NAS 前面套了反代（群晖 / 极空间的网关）时，来源地址会变成 127.0.0.1 之外的那台代理机；部署的人需要给容器加 <code>BRIDGE_TRUST_PROXY=1</code>，否则只能换个入口访问。</p>
+    </div>
+  </div>
+
   <div id="bridge-modal" hidden>
     <div class="modal-card">
       <h3 id="bridge-title">连不上电脑上的桥接程序</h3>

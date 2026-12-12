@@ -280,6 +280,11 @@ func router(w http.ResponseWriter, r *http.Request) {
 	// 配对三接口由 sidecar 提供：容器形态镜像自带 Node，桌面发版形态用随包 Node（见 runtime.go）；
 	// 都没有时直接落到后面的 404，前端靠探测隐藏配对入口
 	if sidecar != nil && (r.URL.Path == "/pair" || r.URL.Path == "/recover" || r.URL.Path == "/discover") {
+		// 配对就是"连接"的一部分，外网来源必须先解锁；/discover 只读广播，留着给能力探测
+		if (r.URL.Path == "/pair" || r.URL.Path == "/recover") && gateRequired(r) {
+			gateReject(w, r)
+			return
+		}
 		sidecar.handle(w, r)
 		return
 	}
@@ -294,11 +299,26 @@ func router(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/health":
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Write([]byte("boxadb bridge ok\n"))
+	case r.URL.Path == "/gate" && r.Method == http.MethodGet:
+		handleGateStatus(w, r)
+	case r.URL.Path == "/gate/unlock" && r.Method == http.MethodPost:
+		handleGateUnlock(w, r)
+	case r.URL.Path == "/gate/lock" && r.Method == http.MethodPost:
+		handleGateLock(w, r)
 	// 局域网扫描是可选能力：没开 BRIDGE_SCAN 就走到后面的 404，
 	// 前端靠应答形状决定按钮出不出（与配对三接口同一套判定）
 	case r.URL.Path == "/scan" && scanEnabled():
+		if gateRequired(r) {
+			gateReject(w, r)
+			return
+		}
 		handleScan(w, r)
 	case r.URL.Path == "/adb":
+		// 隧道 = 借这台机器去连别的机器，外网来源没解锁一律不给开
+		if gateRequired(r) {
+			gateReject(w, r)
+			return
+		}
 		handleTunnel(w, r)
 	default:
 		if static := staticHandler(); static != nil {

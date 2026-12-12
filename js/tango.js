@@ -200,8 +200,16 @@ export async function deviceSdk() {
 // 让 adbd 自己切到固定端口（等价于电脑上的 adb tcpip 5555）：
 // 走已建立的 ADB 通道，不需要 adb 二进制、不需要 root、不需要电脑参与。
 // ── 无线调试配对：浏览器拿不到 TLS 客户端证书与导出密钥，只有桥能做 ──
+// 口令 token 只放 sessionStorage：关浏览器即失效，也不进 localStorage 长期留痕
+export function gateToken() { try { return sessionStorage.getItem('boxadb.gate') || ''; } catch { return ''; } }
+export function setGateToken(t) { try { t ? sessionStorage.setItem('boxadb.gate', t) : sessionStorage.removeItem('boxadb.gate'); } catch {} }
 async function api(path, body) {
-  const init = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined;
+  const h = { 'Content-Type': 'application/json' };
+  const tok = gateToken();
+  if (tok) h['X-BoxADB-Pass-Token'] = tok;   // 反代把 Cookie 吃掉时的兜底通道
+  const init = body
+    ? { method: 'POST', headers: h, body: JSON.stringify(body), credentials: 'same-origin' }
+    : { headers: h, credentials: 'same-origin' };
   const r = await fetch(BRIDGE_BASE + path, init);
   const d = await r.json().catch(() => ({}));
   if (d && d.error) { const e = new Error(d.hint || d.error); e.code = d.error; e.step = d.error; throw e; }
@@ -227,6 +235,27 @@ export async function scanLAN(probe) {
   const d = await r.json().catch(() => ({}));
   return Object.assign({ supported: r.ok || r.status === 429, status: r.status }, d);
 }
+// ── 外网访问口令：状态查询 / 解锁 / 主动锁定 ──
+export async function gateStatus() {
+  const r = await fetch(BRIDGE_BASE + '/gate', { cache: 'no-store', credentials: 'same-origin' });
+  if (!r.ok) return { required: false, unlocked: true, unsupported: true };  // 老桥没有这个接口 = 不拦
+  const d = await r.json().catch(() => ({}));
+  return { required: !!d.required, unlocked: d.unlocked !== false, lockLeft: Number(d.lockLeft) || 0 };
+}
+export async function gateUnlock(pass) {
+  const r = await fetch(BRIDGE_BASE + '/gate/unlock', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pass }), credentials: 'same-origin', cache: 'no-store',
+  });
+  const d = await r.json().catch(() => ({}));
+  if (r.ok && d.token) setGateToken(d.token);
+  return { status: r.status, ...d };
+}
+export async function gateLock() {
+  try { await fetch(BRIDGE_BASE + '/gate/lock', { method: 'POST', credentials: 'same-origin' }); } catch {}
+  setGateToken('');
+}
+
 let scanProbe = null;
 export function scanAvailable() {
   if (!scanProbe) scanProbe = scanLAN(true).then((d) => !!(d.supported && Array.isArray(d.devices))).catch(() => false);

@@ -95,6 +95,9 @@ async function doConnect() {
   if (!(window.isSecureContext && window.crypto && window.crypto.subtle)) {
     showInsecureDialog(); return;
   }
+  // 外网来源必须先解锁：隧道、配对都要口令，这里提前拦住比连到一半失败好
+  if (!_gate.asked) await gateCheck();
+  if (_gate.required && !_gate.unlocked) { gateNeed(); return; }
   const ip=$('#device-ip').value.trim();
   if (state.connected) {
     const T=await tango();
@@ -1018,6 +1021,7 @@ async function devScan(){
   if (hint) hint.hidden = false; if (found) found.hidden = true;
   try {
     const [tcp, disc] = await Promise.all([T.scanLAN(false), T.discoverWireless().catch(() => null)]);
+    if (tcp.status === 401) { await gateCheck(); gateNeed('扫描需要先解锁口令。'); return; }
     if (!tcp.supported) {
       found.hidden = false;
       found.innerHTML = '<div class="dev-scanempty">这个桥没有开启局域网扫描（设 <code>BRIDGE_SCAN=1</code> 再重启容器）。</div>';
@@ -1122,6 +1126,122 @@ function bindDevices(){
     // 已配对或 5555 有应答 → 直接连；只有 mDNS 广播的 → 走配对口
     if (it.dataset.paired === '1' || it.dataset.kind === 'tcp') connectToDevice({ ip });
     else { closeDevSheet(); showPortDialog(ip, 'NEED_PAIRING'); }
+  });
+}
+
+// ── 外网访问口令 ──────────────────────────────────────────
+// 判定全在桥那边（看 TCP 来源）。这里只负责三件事：开局问一次状态、
+// 该拦的时候弹框、以及顶栏那颗可以主动锁回去的胶囊。
+let _gate = { required: false, unlocked: true, lockLeft: 0, asked: false };
+let _shownOnce = false;   // 首屏只自动弹一次，关掉后靠顶栏那颗胶囊再开
+async function gateCheck(){
+  try {
+    const T = await tango();
+    const s = await T.gateStatus();
+    _gate = { required: !!s.required, unlocked: s.unlocked !== false, lockLeft: s.lockLeft || 0, asked: true };
+  } catch { _gate = { required: false, unlocked: true, lockLeft: 0, asked: true }; }
+  renderGateChip();
+  // 首屏提示一次：让用户知道现在处于「能看不能连」的状态，而不是点了才发现
+  if (_gate.required && !_gate.unlocked && !_shownOnce) { _shownOnce = true; openGate(); }
+  return _gate;
+}
+function renderGateChip(){
+  const c = $('#gate-chip'); if (!c) return;
+  if (!_gate.required) { c.hidden = true; return; }
+  c.hidden = false;
+  if (_gate.unlocked) { c.classList.remove('locked'); c.textContent = '🔓 外网已解锁'; c.title = '点一下立刻重新上锁'; }
+  else { c.classList.add('locked'); c.textContent = '🔒 未解锁 · 点输入口令'; c.title = '连接、扫描前需要先解锁'; }
+}
+function gateNeed(errMsg){
+  openGate(errMsg);
+  return true;
+}
+function openGate(errMsg){
+  const m = $('#gate-modal'); if (!m) return;
+  m.hidden = false;
+  const err = $('#gate-err');
+  if (err) { err.hidden = !errMsg; if (errMsg) err.textContent = errMsg; }
+  $('#gate-pin')?.classList.remove('bad');
+  const first = document.querySelector('#gate-pin input');
+  if (first) setTimeout(() => first.focus(), 60);
+}
+function gateValue(){
+  return Array.from(document.querySelectorAll('#gate-pin input')).map(i => i.value).join('');
+}
+function gateClear(){ document.querySelectorAll('#gate-pin input').forEach(i => { i.value = ''; }); }
+async function gateSubmit(){
+  const pass = gateValue();
+  const btn = $('#gate-ok');
+  if (!/^\d{6}$/.test(pass)) { showGateErr('还差几位：口令是 6 个数字'); return; }
+  if (btn) { btn.disabled = true; btn.textContent = '校验中…'; }
+  try {
+    const T = await tango();
+    const r = await T.gateUnlock(pass);
+    if (r.status === 200) {
+      gateClear();
+      const m = $('#gate-modal'); if (m) m.hidden = true;
+      _gate.unlocked = true; renderGateChip();
+      toast('已解锁，可以继续连盒子了', 'ok');
+      return;
+    }
+    _gate.unlocked = false; renderGateChip();
+    const msg = r.status === 429
+      ? (r.hint || '口令连续错误，已锁定')
+      : (r.hint || '口令不对') + (r.left ? `（还剩 ${r.left} 次）` : '');
+    showGateErr(msg);
+    $('#gate-pin')?.classList.add('bad');
+    gateClear();
+    document.querySelector('#gate-pin input')?.focus();
+  } catch (e) {
+    showGateErr('解锁请求没发出去：' + (e.message || e));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '解锁'; }
+  }
+}
+function showGateErr(msg){ const e = $('#gate-err'); if (e) { e.hidden = false; e.textContent = msg; } }
+function bindGate(){
+  const pins = Array.from(document.querySelectorAll('#gate-pin input'));
+  pins.forEach((inp, i) => {
+    inp.addEventListener('input', () => {
+      inp.value = inp.value.replace(/\D/g, '').slice(0, 1);
+      $('#gate-pin')?.classList.remove('bad');
+      if (inp.value && pins[i + 1]) pins[i + 1].focus();
+      if (gateValue().length === 6) gateSubmit();       // 输满 6 位直接提交，手机上少点一下
+    });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace' && !inp.value && pins[i - 1]) { pins[i - 1].focus(); pins[i - 1].value = ''; e.preventDefault(); }
+      if (e.key === 'Enter') { e.preventDefault(); gateSubmit(); }
+    });
+    // 整串粘贴（比如从密码管理器里复制）
+    inp.addEventListener('paste', (e) => {
+      const t = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+      const digits = t.replace(/\D/g, '').slice(0, 6);
+      if (digits.length >= 4) {
+        e.preventDefault(); gateClear();
+        pins.forEach((p2, j) => { p2.value = digits[j] || ''; });
+        (pins[Math.min(digits.length, 5)] || inp).focus();
+        if (digits.length === 6) gateSubmit();
+      }
+    });
+  });
+  $('#gate-ok')?.addEventListener('click', gateSubmit);
+  const gm = $('#gate-modal');
+  if (gm) {
+    gm.addEventListener('click', (e) => { if (e.target === gm) gm.hidden = true; });   // 点遮罩：先看看页面
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !gm.hidden) gm.hidden = true; });
+  }
+  const lan = $('#gate-lan');
+  if (lan) lan.addEventListener('click', () => { const t = $('#gate-tip'); if (t) t.hidden = !t.hidden; });
+  const c = $('#gate-chip');
+  if (c) c.addEventListener('click', async () => {
+    if (_gate.required && _gate.unlocked) {
+      const T = await tango();
+      await T.gateLock();
+      _gate.unlocked = false; renderGateChip();
+      toast('已重新锁定，下次连接会再要口令', 'warn');
+    } else {
+      gateCheck().then((g) => { if (g.required && !g.unlocked) openGate(); });
+    }
   });
 }
 
@@ -1286,8 +1406,9 @@ function showInsecureDialog(){
 
 // ── 启动 ───────────────────────────────────────────────
 function boot(){
-  bindProto(); bindHeader(); bindTabs(); bindTabsNav(); bindInstall(); bindApps(); bindRemote(); bindLog(); bindNtpModal(); bindBridgeModal(); bindNews(); bindDevices(); bindTextTab();
+  bindProto(); bindHeader(); bindTabs(); bindTabsNav(); bindInstall(); bindApps(); bindRemote(); bindLog(); bindNtpModal(); bindBridgeModal(); bindNews(); bindDevices(); bindTextTab(); bindGate();
   loadDevices();          // 必须在 bindProto 之后：state.prefs 是在那里读进来的
+  gateCheck();            // 问一次「这台是不是要口令」，局域网来源不会看到任何变化
   renderGuide();
   renderStatus();
   if (location.search.includes('demo=1')) seedDemo();
