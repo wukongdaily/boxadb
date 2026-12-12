@@ -1022,26 +1022,31 @@ async function devScan(){
       found.innerHTML = '<div class="dev-scanempty">' + escapeHtml(tcp.hint || tcp.reason) + '</div>';
       return;
     }
-    renderScanFound(mergeScan(tcp, disc), tcp.discoverable !== false);
+    if (tcp.warn && found) {
+      found.hidden = false;
+      found.innerHTML = '<div class="dev-scanwarn">' + escapeHtml(tcp.warn) + '</div>';
+    }
+    renderScanFound(mergeScan(tcp, disc), tcp.discoverable !== false, tcp.warn);
   } catch (e) {
     if (found) { found.hidden = false; found.innerHTML = '<div class="dev-scanempty">扫描失败：' + escapeHtml(e.message) + '</div>'; }
   } finally {
     _scanning = false; if (btn) { btn.classList.remove('busy'); btn.innerHTML = '🔍 重新扫描'; } if (hint) hint.hidden = true;
   }
 }
-function renderScanFound(list, discoverable){
+function renderScanFound(list, discoverable, warn){
   const found = $('#dev-found'); if (!found) return;
+  const head = warn ? '<div class="dev-scanwarn">' + escapeHtml(warn) + '</div>' : '';
   const saved = new Set(_devices.map(d => d.ip));
   const rows = (list || []).filter(d => d.ip && !saved.has(d.ip));
   if (!rows.length){
     found.hidden = false;
-    found.innerHTML = '<div class="dev-scanempty">' + (discoverable === false
+    found.innerHTML = head + '<div class="dev-scanempty">' + (discoverable === false
       ? '当前环境查不到局域网广播（需与设备同网段），而且 5555 上没探到应答。确认盒子已开调试、与本机同网段。'
       : '没发现新设备。确认盒子已开 USB 调试（或无线调试）、与本机同网段，且已在网络上监听。已收录过的不会再重复出现。') + '</div>';
     return;
   }
   found.hidden = false;
-  found.innerHTML = '<div class="dev-sect">发现的新设备 · ' + rows.length + '</div>' + rows.map(d => {
+  found.innerHTML = head + '<div class="dev-sect">发现的新设备 · ' + rows.length + '</div>' + rows.map(d => {
     const direct = d.paired || d.kind === 'tcp';
     const badge = d.paired ? '<span class="dev-ok">已配对 · 可直连</span>'
       : (d.kind === 'tcp' ? '<span class="dev-ok">5555 应答</span>' : '<span class="dev-wtag">需配对</span>');

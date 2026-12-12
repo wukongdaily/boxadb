@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,6 +41,12 @@ var (
 
 // 默认值随形态不同（见 webapp_on.go / webapp_off.go 的 scanDefault），
 // BRIDGE_SCAN 显式设 1 或 0 都能覆盖。
+// 候选网段 + 它的网卡可信度排名（0 = 物理网卡）
+type subnetCand struct {
+	sub  string
+	rank int
+}
+
 func scanEnabled() bool {
 	v := strings.TrimSpace(os.Getenv("BRIDGE_SCAN"))
 	switch v {
@@ -52,15 +59,26 @@ func scanEnabled() bool {
 }
 
 // 本机网卡上的私网 /24 + 需要排除的自己
+//
+// 两道处理，缺一不可：
+//   - 按网卡名排序并跳过虚拟网卡（复用 tls.go 的 ifaceNameRank）：host 网络下容器会看到
+//     宿主机的 docker0 / br-* / veth*，它们也是 172.16/12 私网地址，不排就会把 3 个网段
+//     的名额浪费在 Docker 内部网络上，扫出来永远是空。
+//   - 仍落在 172.16/12 时给出告警：桥接网络（-p 8765:8765）下容器自己的 eth0 就叫 eth0，
+//     名字排不掉，只能把「你扫的可能是 Docker 内部网段」这句话告诉用户。
 func scanSubnets() (subs []string, self map[string]bool) {
 	self = map[string]bool{}
-	seen := map[string]bool{}
+	var cands []subnetCand
 	ifs, err := net.Interfaces()
 	if err != nil {
 		return nil, self
 	}
 	for _, ifc := range ifs {
 		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		rank := ifaceNameRank(ifc.Name)
+		if rank != 0 {
 			continue
 		}
 		addrs, err := ifc.Addrs()
@@ -82,17 +100,47 @@ func scanSubnets() (subs []string, self map[string]bool) {
 			}
 			base := ip4.Mask(net.CIDRMask(24, 32))
 			key := net.IPv4(base[0], base[1], base[2], 0).String()
-			if !seen[key] {
-				seen[key] = true
-				subs = append(subs, key[:strings.LastIndex(key, ".")])
+			seg := key[:strings.LastIndex(key, ".")]
+			if !contains(cands, seg) {
+				cands = append(cands, subnetCand{sub: seg, rank: rank})
 			}
 			self[ip4.String()] = true
 		}
 	}
-	if len(subs) > scanMaxSubnets {
-		subs = subs[:scanMaxSubnets]
+	sort.SliceStable(cands, func(i, j int) bool { return cands[i].rank < cands[j].rank })
+	for i, c := range cands {
+		if i >= scanMaxSubnets {
+			break
+		}
+		subs = append(subs, c.sub)
 	}
 	return subs, self
+}
+
+func contains(list []subnetCand, seg string) bool {
+	for _, c := range list {
+		if c.sub == seg {
+			return true
+		}
+	}
+	return false
+}
+
+// 网段落在 Docker 默认桥接范围内（172.16.0.0/12）时提醒一句
+func scanDockerWarn(subs []string) string {
+	for _, s := range subs {
+		p := strings.Split(s, ".")
+		if len(p) != 2 {
+			continue
+		}
+		a, _ := strconv.Atoi(p[0])
+		b, _ := strconv.Atoi(p[1])
+		if a == 172 && b >= 16 && b <= 31 {
+			return "注意：扫描范围包含 " + s + ".0/24，这通常是 Docker 内部网段。" +
+				"若容器不是 host 网络，扫到的不是你的家庭局域网 —— 请改用 network_mode: host。"
+		}
+	}
+	return ""
 }
 
 func portOpen(ip string, port int, to time.Duration) bool {
@@ -116,6 +164,7 @@ type scanResult struct {
 	Scanned   int       `json:"scanned"`
 	ElapsedMs int64     `json:"elapsedMs"`
 	Discover  bool      `json:"discoverable"`
+	Warn      string    `json:"warn,omitempty"`
 	Probe     bool      `json:"probe,omitempty"`
 	Reason    string    `json:"reason,omitempty"`
 	Hint      string    `json:"hint,omitempty"`
@@ -136,7 +185,7 @@ func scanJSON(w http.ResponseWriter, code int, v scanResult) {
 func handleScan(w http.ResponseWriter, r *http.Request) {
 	subs, self := scanSubnets()
 	if r.URL.Query().Get("probe") == "1" {
-		scanJSON(w, http.StatusOK, scanResult{Subnets: subs, Probe: true, Discover: len(subs) > 0})
+		scanJSON(w, http.StatusOK, scanResult{Subnets: subs, Probe: true, Discover: len(subs) > 0, Warn: scanDockerWarn(subs)})
 		return
 	}
 	if len(subs) == 0 {
@@ -212,5 +261,5 @@ func handleScan(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("lan scan: %d 个地址 / %dms → %d 台在 5555 应答", len(targets), time.Since(start).Milliseconds(), len(hits))
 	scanJSON(w, http.StatusOK, scanResult{Devices: hits, Subnets: subs, Scanned: len(targets),
-		ElapsedMs: time.Since(start).Milliseconds(), Discover: true})
+		ElapsedMs: time.Since(start).Milliseconds(), Discover: true, Warn: scanDockerWarn(subs)})
 }
