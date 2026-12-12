@@ -65,10 +65,15 @@ docker run -d --name boxadb --restart unless-stopped \
   -e BRIDGE_PRIVATE_ONLY=1 \
   -e BRIDGE_STATE_DIR=/data \
   -e BRIDGE_SCAN=1 \
-  -e BRIDGE_PASS=246813 \
   -e TZ=Asia/Shanghai \
   wukongdaily/boxadb:latest
 ```
+
+上面这段是「只在家里用」的推荐写法，直接粘贴就能跑。两个可选参数**没有**写进命令里，需要就自己补一行：
+
+- `-e BRIDGE_SCAN=1` 已经带上了 → 网页「我的设备」里会出现「扫描局域网」按钮；不想要就删掉这行。
+- 做了内网穿透 / 地址可能被别人访问到 → 加 `-e BRIDGE_PASS=你的6位数字`（别用示例里的号）。
+  非局域网来源要先输这个口令才能连接、扫描、取钥匙，家里访问完全不受影响。
 
 然后打开 NAS 在局域网里的加密地址，把下面的 `你的NAS地址` 换成 NAS 的 IP（例如 `192.168.66.218`）：
 
@@ -86,9 +91,7 @@ https://你的NAS地址:8766/
 - **`--network host` 不是可选项**：Docker 默认桥接会把连接来源改写成 docker0 虚拟地址，盒子上的 adb 授权就被记到那个假地址上，出现忽好忽坏的未授权；而且「无线调试」的端口广播也收不到，配对时只能手填端口。系统图形界面不支持 host 网络时，退成 `-p 8765:8765 -p 8766:8766` 也能用，只是每次都要自己抄端口。
 - 挂了 `-v boxadb-data:/data` 这个卷，重启容器不会换证书，不用反复点"继续访问"。**配对凭据也存在这里**，删卷等于重新配一次对。
 - **设备列表不在 `/data` 里**：它存在你打开页面的那个浏览器里，所以删卷不影响它、换浏览器也带不走它。
-- **做了内网穿透（cpolar / frp / 公网 IP）就顺手加 `-e BRIDGE_PASS=6位数字`**：来源不是局域网时，
-  连接、扫描、取钥匙都要先输口令（关浏览器重新输，连错 6 次锁 60 秒）；在家里用不受影响。
-- 想要「扫描局域网」这个按钮，在 `docker run` 里加 `-e BRIDGE_SCAN=1`（下面两段示例都已经带上；电脑上的桥接程序则是默认开的，NAS 版镜像默认关）。
+- 「扫描局域网」按钮由 `-e BRIDGE_SCAN=1` 决定（上面的命令已经带上；电脑上的桥接程序默认就是开的）。
 - 完整参数、Docker Compose 写法和常见问题见 [INSTALL-docker.md](INSTALL-docker.md)。
 
 ## Docker Compose 部署
