@@ -33,12 +33,17 @@ h2{margin:0 0 4px;font-size:20px} h3{margin:0 0 10px;font-size:15px}
   display:flex;align-items:center;justify-content:space-between;gap:18px;
   padding:12px 20px;
 }
-.brand{display:flex;align-items:center;gap:10px;white-space:nowrap;position:relative}
+.brand{display:flex;align-items:center;gap:8px;white-space:nowrap;position:relative}
+.brand-name{margin-right:2px}
+/* 品牌行右侧的图标统一成同尺寸、同边框、同间距，避免 🌐 比社交图标大一圈或小一圈 */
+.brand-ic{width:30px;height:30px;flex:none;display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid var(--line-2);border-radius:9px;background:transparent;color:var(--muted);padding:0;cursor:pointer}
+.brand-ic:hover{color:#fff;border-color:#4a5b6d;background:rgba(255,255,255,.04)}
 /* 语言入口：只留图标，避免窄屏顶栏被挤到第三行；菜单右对齐浮出 */
-.lang-ic{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;flex:none;
-  border:1px solid var(--line-2);border-radius:9px;background:transparent;color:var(--muted);cursor:pointer;font-size:15px}
-.lang-ic:hover{color:#fff;border-color:#4a5b6d;background:rgba(255,255,255,.04)}
-.lang-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:60;min-width:196px;padding:6px;
+.lang-ic{font-size:15px;line-height:1}
+
+.lang{position:relative}
+.lang-menu{position:absolute;left:0;top:calc(100% + 6px);z-index:60;min-width:196px;padding:6px;
   background:#0e1620;border:1px solid #263140;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
 .lang-menu[hidden]{display:none}
 .lang-mi{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13px;color:#c6d2de}
@@ -225,10 +230,10 @@ input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(61,220,132,.16)
 
 /* 顶栏社交图标（B站） */
 .social-icon{display:inline-flex;align-items:center;justify-content:center;color:var(--muted-2);
-  padding:5px;border-radius:8px;margin-left:6px;transition:color .15s,background .15s}
+  border-radius:9px;transition:color .15s,background .15s,border-color .15s}
 .social-icon:hover{color:var(--accent);background:rgba(255,255,255,.06)}
 /* 连着的社交图标之间只留 .brand 的 gap 再收 4px，与「教程」的间距对齐 */
-.social-icon + .social-icon{margin-left:-4px}
+.brand .social-icon + .social-icon{margin-left:0}
 /* 铃铛是 <button>：浏览器默认会给它浅灰底和边框，而旁边的图标是 <a>。
    不重置就会在顶栏里多出一块难看的浅色方块。 */
 button.social-icon{-webkit-appearance:none;appearance:none;background:transparent;border:0;

@@ -173,7 +173,7 @@ export async function connect({ ip, port = DEFAULT_PORT, onStall, authTimeoutMs 
     // 明文报文被 TLS 端口拒掉时，解析流会先炸——首字节说了算，优先判加密端口
     if (isTlsPeer()) { diag.kind = 'C-端口只接受 TLS（无线调试配对类）'; diag.detail = String(e && e.message || e); throw tlsErr(); }
     const m = String(e?.message || e);
-    if (/auth/i.test(m)) { diag.kind = 'D-明文可达，等盒子授权'; diag.detail = m; throw new Error('设备未授权：请在电视/盒子上点「允许 USB 调试」（勾上一律允许）后重试'); }
+    if (/auth/i.test(m)) { diag.kind = 'D-明文可达，等盒子授权'; diag.detail = m; throw new Error(t('err.unauthTv')); }
     // adbd 应答一下就断开：典型是端口上跑的是无线调试（TLS）而不是明文 ADB，或根本没开 5555
     if (/connection closed unexpectedly/i.test(m)) {
       diag.kind = 'C-端口只接受 TLS（无线调试配对类）'; diag.detail = m;
@@ -196,7 +196,7 @@ export async function connect({ ip, port = DEFAULT_PORT, onStall, authTimeoutMs 
 // 少数机型不便走 WiFi 桥时的兜底。关键前提：本机 adb server 会占着 USB 句柄，
 // 浏览器要连之前必须先 `adb kill-server` 释放，否则 requestDevice 拿到也连不上。
 export async function connectUsb() {
-  if (!navigator.usb) throw new Error('当前浏览器不支持 USB 直连，请改用 Chrome / Edge');
+  if (!navigator.usb) throw new Error(t('err.noWebUsb'));
   const { AdbDaemonWebUsbDeviceManager } = await import('./vendor/adb-daemon-webusb.js');
   const manager = AdbDaemonWebUsbDeviceManager.BROWSER;
   let device;
@@ -204,10 +204,10 @@ export async function connectUsb() {
     device = await manager.requestDevice();
   } catch (e) {
     if (/busy|claim|open/i.test(String(e && e.message || e)))
-      throw new Error('设备被占用：请先在终端运行 adb kill-server 释放后重试');
-    throw new Error('未选择设备（已取消）');
+      throw new Error(t('err.usbBusy2'));
+    throw new Error(t('err.usbCancelled'));
   }
-  if (!device) throw new Error('未选择设备（已取消）');
+  if (!device) throw new Error(t('err.usbCancelled'));
   const connection = await device.connect();   // WebUSB 的 connection 已是 ADB 包流，直接喂 authenticate
   let transport;
   try {
@@ -235,7 +235,7 @@ export async function disconnect() {
   try { h.closeSocket(); } catch {}
 }
 
-function requireAdb() { if (!handle) throw new Error('未连接设备'); return handle.adb; }
+function requireAdb() { if (!handle) throw new Error(t('tm.notConn2')); return handle.adb; }
 
 // 设备 Android SDK 级别（连接后惰性取一次并缓存；断开/换设备复位）。取不到返回 0。
 let _sdk = null;
@@ -263,7 +263,12 @@ async function api(path, body) {
     : { headers: h, credentials: 'same-origin' };
   const r = await fetch(BRIDGE_BASE + path, init);
   const d = await r.json().catch(() => ({}));
-  if (d && d.error) { const e = new Error(d.hint || d.error); e.code = d.error; e.step = d.error; throw e; }
+  if (d && d.error) {
+    // 桥侧话术是中文，英文/繁体界面按 code 换成本地文案，认不出的 code 才回退原文
+    const local = t('hint.' + d.error);
+    const msg = (local && local !== 'hint.' + d.error) ? local : (d.hint || d.error);
+    const e = new Error(msg); e.code = d.error; e.step = d.error; throw e;
+  }
   if (!r.ok) { const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
   return d;
 }
@@ -328,7 +333,7 @@ export async function enableTcpip(port = DEFAULT_PORT) {
 }
 async function rawTcpip(a, port) {
   const out = await a.createSocketAndWait(`tcpip:${port}`);
-  if (!/restarting in TCP mode/i.test(String(out))) throw new Error(String(out || '切换失败'));
+  if (!/restarting in TCP mode/i.test(String(out))) throw new Error(String(out || t('err.tcpipFail')));
   return out;
 }
 

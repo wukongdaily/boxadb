@@ -241,7 +241,7 @@ function renderGuide(){
   const p = guideModel().page;
   host.innerHTML = `
     <div class="guide-card">
-      <p class="guide-state">● 未连接</p>
+      <p class="guide-state">${t('h.guideState')}</p>
       <h2>${p.title}</h2>
       <p class="lead">${p.lead}</p>
       <ol class="modal-steps">${p.steps.map(s => `<li>${s}</li>`).join('')}</ol>
