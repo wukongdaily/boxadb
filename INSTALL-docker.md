@@ -36,8 +36,16 @@ docker build -f Dockerfile.offline --build-arg ARCH=amd64 -t boxadb:latest .
 
 ```bash
 docker run -d --name boxadb --restart unless-stopped --network host \
-  -v boxadb-data:/data boxadb:latest
+  -v boxadb-data:/data \
+  -e BRIDGE_SCAN=1 \
+  wukongdaily/boxadb:latest
 ```
+
+- 想带上「扫描局域网」按钮就保留 `-e BRIDGE_SCAN=1`（镜像默认关）。
+- **只有把地址穿透到公网、或可能被别人访问到时**才加 `-e BRIDGE_PASS=6位数字`：
+  非局域网来源要先输口令才能连接、扫描、取钥匙，家里访问不受影响。没设这个变量时，
+  行为与以前完全一致（局域网内没有鉴权）。
+- 其余参数见下面的表；不写就用镜像里的默认值。
 
 自己构建的才写 `boxadb:latest`；拉现成的请把镜像名换成 `wukongdaily/boxadb:latest`。
 
@@ -100,13 +108,13 @@ docker run -d --name boxadb --restart unless-stopped --network host \
 | `BRIDGE_HOST` | `0.0.0.0` | 监听地址；桌面版默认 `127.0.0.1` |
 | `BRIDGE_PORT` | `8765` | http 端口（网页 + 桥） |
 | `BRIDGE_HTTPS_PORT` | `8766` | 内置自签 https；设 `0` 关闭（关闭后手机不可用，也不会发生跳转） |
-| `BRIDGE_PRIVATE_ONLY` | `1` | 隧道只允许打到私网/VPN 地址，防被当通用内网代理。要连公网地址才设 `0` |
+| `BRIDGE_PRIVATE_ONLY` | `1` | 限制的是**隧道能连哪些目标地址**，不是你从哪里访问 —— 在外面用内网穿透连回 NAS 再连家里的盒子不受影响。只有要连公网/异地设备才设 `0`，那种情况下务必同时设 `BRIDGE_PASS` |
 | `BRIDGE_PASS` | 空 | 6 位数字口令。**只在来源不是局域网时生效**：内网穿透/公网访问必须先解锁才能连接、扫描、取钥匙。留空 = 不启用（非局域网来源照旧能用，即原有行为） |
 | `BRIDGE_TRUST_PROXY` | `0` | 设 `1` 才相信 `X-Forwarded-For`。NAS 前面有反代（群晖/极空间网关）时不设这个，局域网用户会被当成外网而要求口令；乱设则任何人都能伪造成内网地址 |
 | `BRIDGE_FORCE_REMOTE` | `0` | 测试用：把所有请求都当成外网来源，好在家里验口令界面。**别在生产开** |
-| `BRIDGE_SCAN` | `0` | 「扫描局域网」开关。设 `1` 后桥会对你本机所在 /24 逐个探 5555 端口；关闭时 `/scan` 直接 404，界面上不会出现这个按钮 |
+| `BRIDGE_SCAN` | `0`（镜像里）| 「扫描局域网」开关。设 `1` 后桥会对你本机所在 /24 逐个探 5555 端口；关闭时 `/scan` 直接 404，界面上不会出现这个按钮 |
 | `BRIDGE_STATE_DIR` | `/data` | 证书与配对凭据落盘目录；**必须配套挂卷**，留空或不可写则每次启动重来（详见第 2 节那张表） |
-| `BRIDGE_TLS_HOSTS` | 空 | 额外证书 SAN（逗号分隔），例如你有固定域名或第二个 IP |
+| `BRIDGE_TLS_HOSTS` | 空 | **一般不用填**：签证书时会自动带上本机所有局域网 IP。只有用域名访问，或证书已落盘后 NAS 换了 IP，才需要在这里补 |
 | `BRIDGE_BASE_PATH` | 空 | 若挂在子路径反向代理下（如 `/boxadb`）填这里，前端才会把 WS 连对 |
 
 配对相关的一般**不用动**（容器里已给好默认值）：

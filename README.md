@@ -64,6 +64,8 @@ docker run -d --name boxadb --restart unless-stopped \
   -e BRIDGE_HTTPS_PORT=8766 \
   -e BRIDGE_PRIVATE_ONLY=1 \
   -e BRIDGE_STATE_DIR=/data \
+  -e BRIDGE_SCAN=1 \
+  -e BRIDGE_PASS=246813 \
   -e TZ=Asia/Shanghai \
   wukongdaily/boxadb:latest
 ```
@@ -86,7 +88,7 @@ https://你的NAS地址:8766/
 - **设备列表不在 `/data` 里**：它存在你打开页面的那个浏览器里，所以删卷不影响它、换浏览器也带不走它。
 - **做了内网穿透（cpolar / frp / 公网 IP）就顺手加 `-e BRIDGE_PASS=6位数字`**：来源不是局域网时，
   连接、扫描、取钥匙都要先输口令（关浏览器重新输，连错 6 次锁 60 秒）；在家里用不受影响。
-- 想要「扫描局域网」这个按钮，在上面的 `docker run` 里加 `-e BRIDGE_SCAN=1`（电脑上的桥接程序是默认开的，NAS 版默认关，原因见上面「扫描局域网」一节）。
+- 想要「扫描局域网」这个按钮，在 `docker run` 里加 `-e BRIDGE_SCAN=1`（下面两段示例都已经带上；电脑上的桥接程序则是默认开的，NAS 版镜像默认关）。
 - 完整参数、Docker Compose 写法和常见问题见 [INSTALL-docker.md](INSTALL-docker.md)。
 
 ## Docker Compose 部署
@@ -103,10 +105,17 @@ services:
       BRIDGE_HOST: 0.0.0.0
       BRIDGE_PORT: "8765"
       BRIDGE_HTTPS_PORT: "8766"
-      BRIDGE_PRIVATE_ONLY: "1"
+      BRIDGE_PRIVATE_ONLY: "1"   # 限制「能连哪些目标地址」，不是限制「你在哪访问」：
+                                 # 人在外面用穿透连回 NAS、再连家里的 192.168.x.x，不受影响。
+                                 # 只有要连同网段外的设备（异地 / 公网 IP）才设 "0"，那时务必同时配口令
       BRIDGE_STATE_DIR: /data
-      BRIDGE_TLS_HOSTS: 192.168.66.194  # 改成你的NAS的IP地址
-      # BRIDGE_SCAN: "1"    # 想要「扫描局域网」按钮才加；默认关，见上文
+      BRIDGE_SCAN: "1"           # 「扫描局域网」按钮；只扫本机所在 /24、只探 5555、15 秒限频
+      # BRIDGE_PASS: "246813"    # 6 位数字。做了内网穿透 / 地址可能被别人访问到才需要：
+                                 # 非局域网来源要先输口令才能连接、扫描、取钥匙；家里访问不弹
+      # BRIDGE_TRUST_PROXY: "1"  # NAS 前有反代（群晖 / 极空间网关）时加上，否则局域网也会被要求口令
+      # BRIDGE_TLS_HOSTS: nas.example.com
+      #                        ↑ 一般不用填：签证书时会自动带上本机所有局域网 IP。
+      #                          只有用域名访问，或证书已落盘后 NAS 换了 IP，才需要填
       TZ: Asia/Shanghai    
 volumes:
   boxadb-data:
