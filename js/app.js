@@ -1020,8 +1020,11 @@ async function devScan(){
   _scanning = true; if (btn) { btn.classList.add('busy'); btn.innerHTML = '<span class="dev-spin"></span> 扫描中…'; }
   if (hint) hint.hidden = false; if (found) found.hidden = true;
   try {
-    const [tcp, disc] = await Promise.all([T.scanLAN(false), T.discoverWireless().catch(() => null)]);
-    if (tcp.status === 401) { await gateCheck(); gateNeed('扫描需要先解锁口令。'); return; }
+    // 先只等 /scan：被口令挡住时要立刻弹框，不该陪着 mDNS 广播查询再空等两三秒
+    const discP = T.discoverWireless().catch(() => null);
+    const tcp = await T.scanLAN(false);
+    if (tcp.locked || tcp.status === 401) { discP.catch(() => {}); await gateCheck(); gateNeed('扫描需要先解锁口令。'); return; }
+    const disc = await discP;
     if (!tcp.supported) {
       found.hidden = false;
       found.innerHTML = '<div class="dev-scanempty">这个桥没有开启局域网扫描（设 <code>BRIDGE_SCAN=1</code> 再重启容器）。</div>';

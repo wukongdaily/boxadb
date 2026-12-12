@@ -652,6 +652,8 @@ try {
   ok(/IsPrivate/.test(rd('scan.go')), '扫描范围锁在本机私网网卡：不接受任意网段参数');
   ok(sU.body.includes('scanAvailable') && /id="dev-scan"[^>]*\shidden/.test(s1b.body),
     '扫描按钮默认 hidden，只由桥的应答放出');
+  ok(!/if \(!scanProbe\)/.test(s1.body) && /locked: r\.status === 401/.test(s1.body),
+    '被口令挡住(401)不得被当成「不支持」缓存（否则解锁后按钮再也不出现）');
 
   console.log('\n[外网访问口令 BRIDGE_PASS]');
   const P_PASS = 18781;

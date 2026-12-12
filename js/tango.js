@@ -230,10 +230,11 @@ export const recoverWireless = (host, quick) => api('/recover', quick ? { host, 
 // ── 局域网扫描：桥没开 BRIDGE_SCAN 时 /scan 是 404，界面就不该出现这个按钮 ──
 // 与配对三接口同一套判定（以应答形状为准，不按形态写死）。probe=1 只问能力、不真的扫。
 export async function scanLAN(probe) {
-  const r = await fetch(BRIDGE_BASE + '/scan' + (probe ? '?probe=1' : ''), { cache: 'no-store' });
-  if (r.status === 404 || r.status === 405) return { supported: false, status: r.status };
+  const r = await fetch(BRIDGE_BASE + '/scan' + (probe ? '?probe=1' : ''), { cache: 'no-store', credentials: 'same-origin' });
   const d = await r.json().catch(() => ({}));
-  return Object.assign({ supported: r.ok || r.status === 429, status: r.status }, d);
+  // 404/405 = 这个桥没有扫描能力；401 = 有能力但你还没解锁。两者绝不能混为一谈，
+  // 否则「先被口令挡住」会被当成「不支持」永久缓存，解锁后按钮再也不出现。
+  return Object.assign({ supported: r.status !== 404 && r.status !== 405, locked: r.status === 401, status: r.status }, d);
 }
 // ── 外网访问口令：状态查询 / 解锁 / 主动锁定 ──
 export async function gateStatus() {
@@ -258,7 +259,11 @@ export async function gateLock() {
 
 let scanProbe = null;
 export function scanAvailable() {
-  if (!scanProbe) scanProbe = scanLAN(true).then((d) => !!(d.supported && Array.isArray(d.devices))).catch(() => false);
+  if (scanProbe) return scanProbe;
+  scanProbe = scanLAN(true).then((d) => {
+    if (d.locked) { scanProbe = null; return true; }   // 被口令挡住 ≠ 不支持，别缓存这个结论
+    return !!d.supported;
+  }).catch(() => false);
   return scanProbe;
 }
 
