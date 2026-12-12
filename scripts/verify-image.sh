@@ -65,11 +65,20 @@ say "   ✓ /health 200"
 # ── 4) 页面与更新日志文件确实在镜像里 ────────────────────────
 say "4/4 页面资源"
 page=$(curl -s --max-time 15 "http://127.0.0.1:$PORT/")
-for k in news-btn ntpfix i-date view-guide rec-entry; do
+# 每一项都对应「前端有没有真的打进镜像」：漏了功能入口比漏了样式更难被发现
+for k in news-btn ntpfix i-date view-guide rec-entry view-text dev-btn dev-modal; do
   printf '%s' "$page" | grep -q "$k" || die "首页缺少 $k（前端没打进去？）"
 done
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "http://127.0.0.1:$PORT/changelog-docker.json")
 [ "$code" = "200" ] || die "changelog-docker.json 返回 $code（NAS 版铃铛会整个不出现）"
-say "   ✓ 首页含 news-btn/ntpfix/i-date/view-guide/rec-entry，changelog-docker.json 200"
+# 内置输入法与品牌图标：少了就是「文字输入点了没反应 / 列表全是字母方块」，且不会有任何报错
+apk=$(curl -s -o /dev/null -w '%{http_code}|%{size_download}' --max-time 20 "http://127.0.0.1:$PORT/assets/ADBKeyboard.apk")
+apkcode=${apk%%|*}; apksize=${apk##*|}
+[ "$apkcode" = "200" ] || die "ADBKeyboard.apk 返回 $apkcode（文字输入点了会失败：镜像里没有内置输入法）"
+# 只校验「在不在、像不像个 APK」，不锁死字节数：换输入法版本不该让发版校验挂掉
+[ "${apksize:-0}" -gt 10240 ] || die "ADBKeyboard.apk 只有 ${apksize}B（<10KB，不像完整的 APK）"
+brand=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "http://127.0.0.1:$PORT/assets/brands/xiaomi.svg")
+[ "$brand" = "200" ] || die "assets/brands/ 取不到（$brand），设备列表品牌图标会全部缺失"
+say "   ✓ 首页含 8 个关键标记，changelog-docker.json 200，APK ${apksize}B（>10KB），品牌图标 200"
 
 say "全部通过：$REF 可以当作发布完成"
