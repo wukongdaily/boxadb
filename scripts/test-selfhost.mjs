@@ -625,11 +625,11 @@ try {
     const dict = mod.DICT, keys = Object.keys(dict);
     const bad = keys.filter((k) => !Array.isArray(dict[k]) || dict[k].length !== 3 || dict[k].some((v) => !String(v).trim()));
     ok(keys.length > 100 && bad.length === 0, `每个键都齐三种语言（${keys.length} 个键，缺项 ${bad.length}）` + (bad.length ? '：' + bad.slice(0, 4) : ''));
-    const src = rd('js/app.js') + rd('index.html');
+    const src = ['js/app.js', 'js/tango.js', 'js/terminal.js', 'index.html'].map(rd).join('\n');
     const used = new Set();
     for (const m of src.matchAll(/\bt\(\s*'([a-z0-9.]+)'/g)) used.add(m[1]);
     for (const m of src.matchAll(/data-i18n(?:-ph|-title)?="([a-z0-9.]+)"/g)) used.add(m[1]);
-    const missing = [...used].filter((k) => !dict[k]);
+    const missing = [...used].filter((k) => !k.endsWith('.') && !dict[k]);
     ok(used.size > 60 && missing.length === 0, `代码里用到的 ${used.size} 个键全部有译文` + (missing.length ? '，缺：' + missing.slice(0, 6).join(',') : ''));
     const twSame = keys.filter((k) => dict[k][0] === dict[k][2] && /[一-龥]/.test(dict[k][0]) && dict[k][0].length > 6);
     ok(twSame.length <= 12, `繁体不是简单照抄简体（长句同形 ${twSame.length} 条）`);
