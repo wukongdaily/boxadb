@@ -66,20 +66,20 @@ func scanEnabled() bool {
 //     的名额浪费在 Docker 内部网络上，扫出来永远是空。
 //   - 仍落在 172.16/12 时给出告警：桥接网络（-p 8765:8765）下容器自己的 eth0 就叫 eth0，
 //     名字排不掉，只能把「你扫的可能是 Docker 内部网段」这句话告诉用户。
-func scanSubnets() (subs []string, self map[string]bool) {
+func scanSubnets() (subs []string, self map[string]bool, seen []string) {
 	self = map[string]bool{}
 	var cands []subnetCand
 	ifs, err := net.Interfaces()
 	if err != nil {
-		return nil, self
+		return nil, self, seen
 	}
 	for _, ifc := range ifs {
 		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
 			continue
 		}
 		rank := ifaceNameRank(ifc.Name)
-		if rank != 0 {
-			continue
+		if scanIfaceSkip(ifc.Name) {
+			continue // 只是「确定不是家庭局域网」的接口才跳过，其余都参与，靠 rank 排后
 		}
 		addrs, err := ifc.Addrs()
 		if err != nil {
@@ -91,12 +91,15 @@ func scanSubnets() (subs []string, self map[string]bool) {
 				continue
 			}
 			ip4 := ipn.IP.To4()
-			if ip4 == nil || !ip4.IsPrivate() {
+			if ip4 == nil {
 				continue
 			}
 			ones, bits := ipn.Mask.Size()
-			if bits != 32 || ones > 24 {
-				continue // 只处理 /24 及更宽；更窄的网段（如 /32 的 VPN 地址）扫了没意义
+			if ip4.IsPrivate() {
+				seen = append(seen, ifc.Name+"/"+ip4.String()+"/"+strconv.Itoa(ones))
+			}
+			if !ip4.IsPrivate() || bits != 32 || ones > 24 {
+				continue // 只处理 /24 及更宽的私网；更窄的（如 /32 的 VPN 地址）扫了没意义
 			}
 			base := ip4.Mask(net.CIDRMask(24, 32))
 			key := net.IPv4(base[0], base[1], base[2], 0).String()
@@ -108,13 +111,46 @@ func scanSubnets() (subs []string, self map[string]bool) {
 		}
 	}
 	sort.SliceStable(cands, func(i, j int) bool { return cands[i].rank < cands[j].rank })
-	for i, c := range cands {
+	// 有物理口就只扫物理口（别把名额浪费在 vmnet / utun 上）；
+	// 一个物理口都没有时才退回全部 —— NAS 的局域网口常叫 br0 / bond0，
+	// 它在排序里算「虚拟」，但那是唯一能扫的口子，绝不能因此报「没有私网网段」。
+	usable := cands
+	if any := rankZero(cands); any > 0 {
+		usable = cands[:any]
+	}
+	for i, c := range usable {
 		if i >= scanMaxSubnets {
 			break
 		}
 		subs = append(subs, c.sub)
 	}
-	return subs, self
+	return subs, self, seen
+}
+
+// 只跳「确定不是家庭局域网」的接口：Docker / CNI 自己造的网桥。
+//
+// 刻意不复用 tls.go 的 ifaceNameRank 做排除：那是给「启动时建议哪个地址」排序用的，
+// 它把 br 前缀也算虚拟网卡 —— 而 NAS 上 br0 / bond0 常常就是真实局域网口
+// （网桥、LXC、群晖 vSwitch）。拿它来过滤会误报「本机没有私网网段」，扫描整条功能失效。
+// rank 只用于排序：物理口优先占用网段名额。
+func rankZero(list []subnetCand) int {
+	n := 0
+	for _, c := range list {
+		if c.rank == 0 {
+			n++
+		}
+	}
+	return n
+}
+
+func scanIfaceSkip(name string) bool {
+	n := strings.ToLower(name)
+	for _, bad := range []string{"docker0", "docker-", "br-", "veth", "virbr", "cni", "flannel", "kube", "lo"} {
+		if n == bad || strings.HasPrefix(n, bad) {
+			return true
+		}
+	}
+	return false
 }
 
 func contains(list []subnetCand, seg string) bool {
@@ -183,14 +219,21 @@ func scanJSON(w http.ResponseWriter, code int, v scanResult) {
 // GET /scan?probe=1 —— 只回答「这个桥会不会扫描」，不真的动手。
 // 前端靠它决定按钮出不出（必须看到 devices 数组才算支持）。
 func handleScan(w http.ResponseWriter, r *http.Request) {
-	subs, self := scanSubnets()
+	subs, self, seen := scanSubnets()
 	if r.URL.Query().Get("probe") == "1" {
 		scanJSON(w, http.StatusOK, scanResult{Subnets: subs, Probe: true, Discover: len(subs) > 0, Warn: scanDockerWarn(subs)})
 		return
 	}
 	if len(subs) == 0 {
-		scanJSON(w, http.StatusOK, scanResult{Reason: "no-private-subnet",
-			Hint: "没找到本机在用的私网网段（容器网络隔离或只有 VPN 地址时会出现）"})
+		// 把「本机到底看到些什么」回出去：这种时候没有这一串，用户和支持者都只能猜
+		log.Printf("scan: 没有可用网段；本机私网地址 = %v", seen)
+		hint := "没找到可扫描的私网 /24 网段。"
+		if len(seen) > 0 {
+			hint += "本机看到的私网地址：" + strings.Join(seen, "、") + "（掩码窄于 /24 或非 IPv4 的会被跳过）"
+		} else {
+			hint += "这个进程在本机看不到任何私网 IPv4 地址——容器多半不是 host 网络，请改用 network_mode: host 后重建。"
+		}
+		scanJSON(w, http.StatusOK, scanResult{Reason: "no-private-subnet", Hint: hint, Warn: scanDockerWarn(nil)})
 		return
 	}
 

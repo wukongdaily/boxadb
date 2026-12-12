@@ -111,6 +111,11 @@ jobs:
       - name: Verify Dockerfile build context
         run: sh scripts/check-dockerfile.sh
 
+      # 单元表里钉着一次真实事故：用「排序函数」去排除网卡，把 NAS 的 br0 当虚拟网卡跳掉，
+      # 用户只看到「没找到本机在用的私网网段」。不在这里跑就等于白写。
+      - name: Run Go unit tests
+        run: go test ./...
+
       # 交叉架构必需：无 QEMU 就产不出 linux/arm64
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
