@@ -33,7 +33,18 @@ h2{margin:0 0 4px;font-size:20px} h3{margin:0 0 10px;font-size:15px}
   display:flex;align-items:center;justify-content:space-between;gap:18px;
   padding:12px 20px;
 }
-.brand{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.brand{display:flex;align-items:center;gap:10px;white-space:nowrap;position:relative}
+/* 语言入口：只留图标，避免窄屏顶栏被挤到第三行；菜单右对齐浮出 */
+.lang-ic{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;flex:none;
+  border:1px solid var(--line-2);border-radius:9px;background:transparent;color:var(--muted);cursor:pointer;font-size:15px}
+.lang-ic:hover{color:#fff;border-color:#4a5b6d;background:rgba(255,255,255,.04)}
+.lang-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:60;min-width:196px;padding:6px;
+  background:#0e1620;border:1px solid #263140;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+.lang-menu[hidden]{display:none}
+.lang-mi{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13px;color:#c6d2de}
+.lang-mi:hover{background:rgba(255,255,255,.05);color:#fff}
+.lang-mi small{color:var(--muted-2);font-size:11px}
+.lang-ck{margin-left:auto;color:var(--accent);font-weight:700;width:12px}
 .brand-logo{width:28px;height:28px;flex:none;display:block;object-fit:contain}
 .brand-name{font-weight:800;font-size:18px;letter-spacing:.5px}
 .brand-sub{font-weight:600;color:var(--accent);font-size:12px;letter-spacing:2px;text-transform:uppercase;opacity:.8}
