@@ -17,3 +17,8 @@ webapp/
 # 随包 Node 产物（scripts/fetch-node.sh 生成，源码不入库）
 embedded/node-*
 !embedded/.gitkeep
+
+# 本机 go build 的产物（-o boxadb-bridge 直接落在仓库根时）
+boxadb-bridge
+/bridge-server
+/bridge-desktop
