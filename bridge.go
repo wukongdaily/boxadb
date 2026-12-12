@@ -279,9 +279,11 @@ func router(w http.ResponseWriter, r *http.Request) {
 	}
 	// 配对三接口由 sidecar 提供：容器形态镜像自带 Node，桌面发版形态用随包 Node（见 runtime.go）；
 	// 都没有时直接落到后面的 404，前端靠探测隐藏配对入口
-	if sidecar != nil && (r.URL.Path == "/pair" || r.URL.Path == "/recover" || r.URL.Path == "/discover") {
-		// 配对就是"连接"的一部分，外网来源必须先解锁；/discover 只读广播，留着给能力探测
-		if (r.URL.Path == "/pair" || r.URL.Path == "/recover") && gateRequired(r) {
+	if sidecar != nil && (r.URL.Path == "/pair" || r.URL.Path == "/recover" || r.URL.Path == "/discover" ||
+		r.URL.Path == "/devices" || r.URL.Path == "/adbkey") {
+		// 配对/设备列表/下发私钥都属于「能操作盒子」这一类，外网来源必须先解锁；
+		// /discover 只读广播，留着给能力探测用
+		if r.URL.Path != "/discover" && gateRequired(r) {
 			gateReject(w, r)
 			return
 		}

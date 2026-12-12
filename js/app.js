@@ -837,7 +837,13 @@ function devRead() {
 }
 function devWrite() { state.prefs.devices = _devices; savePrefs(); }
 
+let _devServer = null;   // null=还没探过，true=桥上有 /devices，false=退回本机 localStorage
 async function devApi(body) {
+  if (_devServer !== true) {
+    const T0 = await tango();
+    _devServer = await T0.devicesSupported();
+  }
+  if (_devServer) { const T = await tango(); return body ? await T.bridgeDevices(body) : await T.bridgeDevices(); }
   if (!body) return { devices: _devices };
   const act = String(body.action || '').toLowerCase();
   const now = new Date().toISOString();
@@ -947,13 +953,33 @@ function renderDeviceList(){
   }).join('');
 }
 function updateDevBadge(){ const c = $('#dev-count'); if (!c) return; if (_devices.length){ c.textContent = _devices.length; c.hidden = false; } else c.hidden = true; }
-function loadDevices(){ _devices = devRead(); renderDeviceList(); updateDevBadge(); }
+async function loadDevices(){
+  _devices = devRead();                            // 先渲染本机的，避免弹层空白
+  renderDeviceList(); updateDevBadge();
+  try {
+    const j = await devApi();                       // 服务端可用时以它为准
+    if (Array.isArray(j.devices)) { _devices = j.devices; renderDeviceList(); updateDevBadge(); }
+  } catch (e) {}
+  renderDevScope();
+}
+// 存储位置要写在脸上：跨端和不跨端是两回事，不能让用户自己猜
+function renderDevScope(){
+  const el = $('#dev-scope'); if (!el) return;
+  if (_devServer === true) { el.textContent = '存在这台 NAS，手机 / 电脑共用同一份'; el.className = 'dev-sub-muted on'; }
+  else if (_devServer === false) { el.textContent = '存在这台电脑的浏览器里，换浏览器或无痕窗口不会有'; el.className = 'dev-sub-muted'; }
+}
 async function devAction(action, payload){
   try { const j = await devApi(Object.assign({ action }, payload)); if (j.devices) _devices = j.devices; renderDeviceList(); updateDevBadge(); }
   catch (e) { toast('操作失败：' + e.message, 'err', 3600); }
 }
 function openDevSheet(){
   const m = $('#dev-modal'); if (!m) return;
+  tango().then((T) => T.adbKeyState()).then((st) => {
+    const k = $('#dev-keyhint'); if (!k) return;
+    if (st.enabled) { k.hidden = false; k.textContent = '🔑 已启用统一授权：这台 NAS 后面的所有浏览器共用一把钥匙，盒子只需允许一次'; }
+    else if (st.locked) { k.hidden = false; k.textContent = '🔒 输入口令解锁后才会启用统一授权'; }
+    else k.hidden = true;
+  }).catch(() => {});
   devAddReset(); loadDevices();
   const f = $('#dev-found'); if (f) { f.hidden = true; f.innerHTML = ''; }
   m.hidden = false;
@@ -1182,6 +1208,8 @@ async function gateSubmit(){
     const r = await T.gateUnlock(pass);
     if (r.status === 200) {
       gateClear();
+      T.resetSharedProbes && T.resetSharedProbes();   // 重新探 /adbkey 与 /devices
+      loadDevices();
       const m = $('#gate-modal'); if (m) m.hidden = true;
       _gate.unlocked = true; renderGateChip();
       toast('已解锁，可以继续连盒子了', 'ok');

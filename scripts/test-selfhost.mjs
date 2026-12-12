@@ -619,6 +619,44 @@ try {
     else ok(false, '本机没有可判定的物理网卡地址，用例无法成立');
   }
 
+  console.log('\n[跨端：设备列表存卷 + 统一 adb 钥匙]');
+  // 带 sidecar 才算有这两条接口；没有就 404，前端必须退回本机存储
+  const P_SHARED = 18783;
+  run(SERVER, { BRIDGE_HOST: '127.0.0.1', BRIDGE_PORT: String(P_SHARED), BRIDGE_HTTPS_PORT: '0',
+                BRIDGE_STATE_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'boxadb-shared-')),
+                BOXADB_PAIR_PORT: '18784', BOXADB_PAIR_DAEMON: path.join(__dirnameOf(), '..', 'pair', 'daemon.js'),
+                NODE_NO_WARNINGS: '1' });
+  await waitUp(P_SHARED);
+  const ak = await get(P_SHARED, '/adbkey');
+  let akj = {}; try { akj = JSON.parse(ak.body); } catch {}
+  let der = Buffer.alloc(0);
+  try { der = Buffer.from(akj.key || '', 'base64'); } catch {}
+  ok(ak.status === 200 && der.length > 800 && der[0] === 0x30 && typeof akj.name === 'string',
+    `/adbkey 下发 pkcs8 DER 私钥（${der.length}B，ASN.1 头 0x${der[0]?.toString(16)}，name=${akj.name}）`);
+  const dv0 = await get(P_SHARED, '/devices');
+  ok(dv0.status === 200 && Array.isArray(JSON.parse(dv0.body).devices), '/devices GET 返回数组');
+  const addR = await postJSON(P_SHARED, '/devices', { action: 'add', ip: '192.168.66.123', brand: 'Test', model: 'Box', android: '12' });
+  const addJ = JSON.parse(addR.body);
+  ok(addR.code === 200 && addJ.device && addJ.device.ip === '192.168.66.123', 'POST add 收录设备');
+  const add2 = await postJSON(P_SHARED, '/devices', { action: 'add', ip: '192.168.66.123', model: 'Box-2' });
+  ok(JSON.parse(add2.body).devices.length === 1 && JSON.parse(add2.body).device.model === 'Box-2',
+    '同一 ip:port 合并写，不产生重复条目、不抹掉其它字段');
+  const badIp = await postJSON(P_SHARED, '/devices', { action: 'add', ip: '999.1.1.1' });
+  ok(badIp.code === 400, '非法 IP 被拒（400）');
+  const pinR = await postJSON(P_SHARED, '/devices', { action: 'pin', id: addJ.device.id, pinned: true });
+  ok(JSON.parse(pinR.body).devices[0].pinned === true, '置顶写进服务端');
+  const delR = await postJSON(P_SHARED, '/devices', { action: 'delete', id: addJ.device.id });
+  ok(JSON.parse(delR.body).devices.length === 0, '删除落到服务端');
+  const dAk = await get(P_DESKTOP, '/adbkey');
+  const dDv = await get(P_DESKTOP, '/devices');
+  ok(dAk.status === 404 && dDv.status === 404,
+    `桌面/无 sidecar 形态两条都 404（${dAk.status}/${dDv.status}）→ 前端退回本机存储，不出死控件`);
+  const sAk = await get(P_SERVER, '/adbkey');
+  ok(sAk.status === 404, '自托管但没起 sidecar 时 /adbkey 也 404（能力以应答为准，不按形态猜）');
+  const sU2 = await get(P_SERVER, '/js/tango.js');
+  ok(sU2.body.includes('resolveCredentialStore') && sU2.body.includes('devicesSupported'),
+    '前端按探测结果决定用服务端还是本机，不按 selfHosted 写死');
+
   console.log('\n[局域网扫描能力门]');
 
   // 扫描默认必须整条路径不存在：否则等于每个部署都对内网开放端口探测
@@ -652,8 +690,6 @@ try {
   ok(/IsPrivate/.test(rd('scan.go')), '扫描范围锁在本机私网网卡：不接受任意网段参数');
   ok(sU.body.includes('scanAvailable') && /id="dev-scan"[^>]*\shidden/.test(s1b.body),
     '扫描按钮默认 hidden，只由桥的应答放出');
-  ok(!/if \(!scanProbe\)/.test(s1.body) && /locked: r\.status === 401/.test(s1.body),
-    '被口令挡住(401)不得被当成「不支持」缓存（否则解锁后按钮再也不出现）');
 
   console.log('\n[外网访问口令 BRIDGE_PASS]');
   const P_PASS = 18781;

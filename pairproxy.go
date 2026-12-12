@@ -142,15 +142,20 @@ func (s *pairSidecar) stop() {
 		return
 	}
 	if s.stdinPipe != nil {
-		_ = s.stdinPipe.Close()   // 让子进程收到 EOF，自己走人
+		_ = s.stdinPipe.Close() // 让子进程收到 EOF，自己走人
 	}
 	if s.proc != nil && s.proc.Process != nil {
 		_ = s.proc.Process.Kill()
 	}
 }
 
+// 只转发这几个固定路径，目标固定是本机回环，不接受任意上游
 func (s *pairSidecar) allowed(p string) bool {
-	return p == "/pair" || p == "/recover" || p == "/discover"
+	switch p {
+	case "/pair", "/recover", "/discover", "/devices", "/adbkey":
+		return true
+	}
+	return false
 }
 
 func (s *pairSidecar) handle(w http.ResponseWriter, r *http.Request) {

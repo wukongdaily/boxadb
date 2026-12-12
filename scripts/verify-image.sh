@@ -77,8 +77,13 @@ apkcode=${apk%%|*}; apksize=${apk##*|}
 [ "$apkcode" = "200" ] || die "ADBKeyboard.apk 返回 $apkcode（文字输入点了会失败：镜像里没有内置输入法）"
 # 只校验「在不在、像不像个 APK」，不锁死字节数：换输入法版本不该让发版校验挂掉
 [ "${apksize:-0}" -gt 10240 ] || die "ADBKeyboard.apk 只有 ${apksize}B（<10KB，不像完整的 APK）"
+# 跨端两接口由镜像里的 Node sidecar 提供：404 = Node 没打进去，手机电脑又会各一份
+ak=$(curl -s --max-time 20 "http://127.0.0.1:$PORT/adbkey")
+printf '%s' "$ak" | grep -q '"key"' || die "/adbkey 没返回统一 adb 钥匙（镜像里 Node sidecar 没起来？跨端免重复授权会失效）"
+dv=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "http://127.0.0.1:$PORT/devices")
+[ "$dv" = "200" ] || die "/devices 返回 $dv（设备列表无法存 NAS）"
 brand=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "http://127.0.0.1:$PORT/assets/brands/xiaomi.svg")
 [ "$brand" = "200" ] || die "assets/brands/ 取不到（$brand），设备列表品牌图标会全部缺失"
-say "   ✓ 首页含 8 个关键标记，changelog-docker.json 200，APK ${apksize}B（>10KB），品牌图标 200"
+say "   ✓ 首页 8 个关键标记、changelog 200、APK ${apksize}B、品牌图标 200、/adbkey 与 /devices 可用"
 
 say "全部通过：$REF 可以当作发布完成"

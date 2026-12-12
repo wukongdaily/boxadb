@@ -22,6 +22,56 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 let handle = null; // { adb, closeSocket }
 
+// ── 桥的统一 adbkey（跨端免重复授权）──
+// 桥已经有一把 RSA 私钥（/data/adb-peer.json 里的 adbkeyPem）。拿得到就用它签 AUTH，
+// 于是同一台 NAS 后面的所有浏览器共用一把钥匙，盒子只需授权一次；
+// 拿不到（老桥 404 / 没带 Node / 卷不可写 / 未解锁）就退回原来的「每浏览器各一把」，
+// 最差也只是回到今天的行为，不会把连接搞挂。判定一律以桥的应答为准，不按形态写死。
+let _keyProbe = null;
+async function sharedAdbKey() {
+  if (_keyProbe) return _keyProbe;
+  _keyProbe = (async () => {
+    try {
+      const r = await fetch(BRIDGE_BASE + '/adbkey', { credentials: 'same-origin', cache: 'no-store' });
+      if (!r.ok) return { key: null, locked: r.status === 401, reason: r.status };
+      const j = await r.json().catch(() => ({}));
+      if (!j || typeof j.key !== 'string') return { key: null, locked: false, reason: 'bad-shape' };
+      const bin = atob(j.key);
+      const buffer = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) buffer[i] = bin.charCodeAt(i);
+      return { key: { buffer, name: j.name || 'boxadb@bridge' }, locked: false, reason: '' };
+    } catch { return { key: null, locked: false, reason: 'unreachable' }; }
+  })();
+  return _keyProbe;
+}
+// 给界面用：这一台是不是已经启用了「一把钥匙通吃」
+// 解锁成功后要重新探一次，否则「被口令挡住」这个结果会被永久缓存
+export function resetSharedProbes() { _keyProbe = null; _devProbe = null; scanProbe = null; }
+export async function adbKeyShared() { const p = await sharedAdbKey(); return !!p.key; }
+export async function adbKeyState() { const p = await sharedAdbKey(); return { enabled: !!p.key, locked: !!p.locked, reason: p.reason }; }
+async function resolveCredentialStore() {
+  const p = await sharedAdbKey();
+  if (!p.key) return new CredentialStore('boxadb');
+  const k = p.key;
+  return { async* iterateKeys() { yield { buffer: k.buffer, name: k.name }; }, async generateKey() { return { buffer: k.buffer, name: k.name }; } };
+}
+
+// ── 服务端设备列表（存 /data/devices.json）──
+// 探测也按应答形状：必须看到 devices 数组才算支持；被口令挡住时不写死缓存，解锁后还能重新探。
+let _devProbe = null;
+export async function devicesSupported() {
+  if (_devProbe === true) return true;
+  try {
+    const r = await fetch(BRIDGE_BASE + '/devices', { credentials: 'same-origin', cache: 'no-store' });
+    if (!r.ok) return r.status !== 401 && (_devProbe = false);
+    const d = await r.json().catch(() => ({}));
+    const ok = !!d && Array.isArray(d.devices);
+    if (ok) _devProbe = true;
+    return ok;
+  } catch { return false; }
+}
+export const bridgeDevices = (body) => api('/devices', body);
+
 // 连接诊断：把「连不上」拆成浏览器侧能确定的四种情况，供 ?diag=1 面板显示。
 // 依据是 WS 隧道有没有建立：没建立=端口没人监听/桥不可达；建立了但 adbd 立刻断开=
 // 那个端口跑的是 TLS（无线调试）或不是 adbd。
@@ -94,7 +144,7 @@ export async function connect({ ip, port = DEFAULT_PORT, onStall, authTimeoutMs 
   try {
     // 认证本身最长等 30 秒（盒子弹窗要点允许）；但 8 秒内一个 ADB 报文都没有，
     // 几乎可以断定对端在等 TLS ClientHello —— 先给用户一句人话，别让他干等。
-    const auth = adb.AdbDaemonTransport.authenticate({ serial: `${ip}:${port}`, connection, credentialStore: new CredentialStore('boxadb') });
+    const auth = adb.AdbDaemonTransport.authenticate({ serial: `${ip}:${port}`, connection, credentialStore: await resolveCredentialStore() });
     const first = await Promise.race([
       auth.then(() => 'ok', () => 'err'),
       new Promise(r => setTimeout(() => r('stall'), stallMs)),
@@ -161,7 +211,7 @@ export async function connectUsb() {
   let transport;
   try {
     transport = await withTimeout(
-      adb.AdbDaemonTransport.authenticate({ serial: device.serial || 'usb', connection, credentialStore: new CredentialStore('boxadb') }),
+      adb.AdbDaemonTransport.authenticate({ serial: device.serial || 'usb', connection, credentialStore: await resolveCredentialStore() }),
       30000, '连接超时：请在盒子上允许 USB 调试'
     );
   } catch (e) {
