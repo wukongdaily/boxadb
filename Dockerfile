@@ -27,7 +27,7 @@ COPY index.html ./
 COPY changelog.json changelog-docker.json ./
 COPY css ./css
 COPY js ./js
-COPY assets/logo.png ./assets/logo.png
+COPY assets ./assets
 # runtime.go 的 //go:embed all:embedded 需要该目录存在；桌面才放 node-*.gz，Docker 用基座 Node，这里只 .gitkeep
 COPY embedded ./embedded
 

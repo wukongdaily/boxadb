@@ -221,6 +221,17 @@ try {
   const s2 = await get(P_SERVER, '/css/style.css'); ok(s2.status === 200, '/css/style.css 200');
   const s3 = await get(P_SERVER, '/assets/logo.png'); ok(s3.status === 200 && s3.headers['content-type']?.includes('png'), '/assets/logo.png 200 (image/png)');
   const s4 = await get(P_SERVER, '/js/vendor/adb.js'); ok(s4.status === 200, 'vendor 引擎可取（ESM 依赖链完整）');
+  // 文字输入：内置 APK 取不到就是「点了没反应」的坏包，必须在镜像自检里拦住
+  const s5 = await get(P_SERVER, '/assets/ADBKeyboard.apk');
+  ok(s5.status === 200, '/assets/ADBKeyboard.apk 200（内置输入法可安装）');
+  ok(/id="view-text"/.test(s1b.body) && /data-view="text"/.test(s1b.body), '文字输入 tab 与面板都在');
+  ok(/id="dev-btn"/.test(s1b.body) && /id="dev-modal"/.test(s1b.body), '「我的设备」入口与弹层都在');
+  ok(sU.body.includes("new URL('assets/ADBKeyboard.apk', document.baseURI)"),
+    '内置 APK 按页面地址取（Pages 形态桥不发静态文件，按 BRIDGE_BASE 拼会 404）');
+  ok(!/存 NAS|手机\/电脑共用/.test(s1b.body), '设备列表文案不承诺跨端（本机 localStorage 存储）');
+  const sBr = await get(P_SERVER, '/assets/brands/xiaomi.svg');
+  ok(sBr.status === 200 && /svg/.test(sBr.headers['content-type'] || ''), '品牌图标可取（svg MIME）→ 设备列表不会全是字母方块');
+  ok(sU.body.includes('const BRAND_LOGOS = {'), 'app.js 有品牌→图标映射（含 redmi→xiaomi 这类别名）');
 
   console.log('\n【3】安全：路径穿越 + 私网白名单');
   for (const p of ['/../go.mod', '/..%2fbridge.go', '/%2e%2e/bridge.go', '/../webapp_on.go']) {

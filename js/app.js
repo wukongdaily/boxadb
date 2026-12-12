@@ -15,6 +15,7 @@ const state = {
   demo: false,
   device: null,
   ip: '',
+  connectedIp: '',   // 当前连的是哪台（设备列表要标「已连接」，断开要清）
   prefs: {},
   appsScope: 'third', // 应用管理分组：third 第三方 / system 系统
 };
@@ -73,6 +74,7 @@ function renderStatus() {
   else                      { pill.className='pill off';  pill.textContent='未连接'; btn.textContent='连接'; btn.disabled=false; }
   renderDeviceInfo();
   syncGuideTab();
+  renderDeviceList();   // 列表要实时反映当前连的那台（已连接 / 断开）
   if (typeof updateSummary==='function') updateSummary();
 }
 function renderDeviceInfo(){
@@ -93,17 +95,27 @@ async function doConnect() {
   if (!(window.isSecureContext && window.crypto && window.crypto.subtle)) {
     showInsecureDialog(); return;
   }
-  if (state.connected) { const T=await tango(); await T.disconnect(); BoxTerm.closeSession(); Icons.reset(); state.connected=false; state.device=null; renderStatus(); toast('已断开','warn'); return; }
   const ip=$('#device-ip').value.trim();
+  if (state.connected) {
+    const T=await tango();
+    if (!ip || ip === state.connectedIp) {                  // 空 IP 或就是当前这台 → 断开（保留一键断开的手感）
+      await T.disconnect(); BoxTerm.closeSession(); Icons.reset();
+      state.connected=false; state.device=null; state.connectedIp=''; renderStatus(); toast('已断开','warn'); return;
+    }
+    try { await T.disconnect(); } catch {}                  // 换成另一台 → 先静默断开，再往下连新的
+    BoxTerm.closeSession(); Icons.reset();
+    state.connected=false; state.device=null; state.connectedIp=''; renderStatus();
+  }
   state.ip=ip; state.prefs.ip=ip; savePrefs();
   state.connecting=true; renderStatus();
   try {
     const T=await tango();
     await T.connect({ ip });
     state.device=await T.fetchDevice(ip);
-    state.connected=true;
+    state.connected=true; state.connectedIp=ip;
     toast(`已连接：${state.device.brand} ${state.device.model}`);
     renderDiag();
+    saveConnectedDevice(ip);
   } catch (err) {
     renderDiag();
     // WS 建隧道失败有两种真相，必须分清：桥根本没开（提示去开桥），
@@ -321,8 +333,9 @@ function bindNews(){
 // ── 把调试端口固定回 5555：先试已存凭据自愈，不行再让用户填电视上的两屏 ──
 async function finishConnect(T, ip, msg) {
   await T.connect({ ip, authTimeoutMs: 90000, onStall: (why) => handleStall(why, {}) });
-  state.device = await T.fetchDevice(ip); state.connected = true;
+  state.device = await T.fetchDevice(ip); state.connected = true; state.connectedIp = ip;
   renderDiag();
+  saveConnectedDevice(ip);
   toast(msg || '已连接');
   return true;
 }
@@ -468,11 +481,12 @@ async function showPortDialog(ip, reason){
       }
       // 首次用本页面的钥匙连 5555，设备会弹「允许 USB 调试」：这不是失败，等用户点即可（给足 90 秒）
       await T.connect({ ip, authTimeoutMs: 90000, onStall: (why) => handleStall(why, { stall, m }) });
-      state.device=await T.fetchDevice(ip); state.connected=true;
+      state.device=await T.fetchDevice(ip); state.connected=true; state.connectedIp=ip;
       savePrefs();
       m.hidden=true;
       toast('已固定为 5555。第一次连本页面时电视会弹「允许 USB 调试」，点允许即可', '', 9000);
       renderDiag();
+      saveConnectedDevice(ip, true);
       const allow=$('#pair-allow'); if (allow) allow.hidden = true;
     }catch(err){
       renderDiag();
@@ -509,7 +523,7 @@ async function doConnectUsb() {
     const T=await tango();
     await T.connectUsb();
     state.device=await T.fetchDevice('USB');
-    state.connected=true;
+    state.connected=true; state.connectedIp='';
     toast(`已连接（USB）：${state.device.brand} ${state.device.model}`);
   } catch (err) {
     toast('USB 连接失败：'+err.message,'err',4800);
@@ -554,6 +568,7 @@ function bindTabs(){
     const view=$('#view-'+t.dataset.view); view.classList.remove('hidden');
     try { t.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'}); } catch {}
     if(t.dataset.view==='terminal'){ BoxTerm.open($('#term')); }
+    if(t.dataset.view==='text'){ tiRefresh(); }
   }));
 }
 // 标签条溢出时，用左右箭头引导“还能滑”；能排下时自动隐藏
@@ -794,6 +809,404 @@ function bindNtpModal(){
   };
 }
 
+// ── 我的设备（存本机 localStorage）───────────────────────
+// 存储层刻意做成与服务端版同一形状：devApi(body) → { device?, devices }，
+// action 只有 add/rename/pin/delete。将来把数据搬到桥上时只替换 devApi 一个函数，
+// 卡片渲染、点卡片连接、置顶/改名/删除那些调用点一行都不用改。
+let _devices = [];
+const DEV_MAX = 50;              // 本机列表封顶，避免 localStorage 无限膨胀
+const isIPv4 = (s) => { const p = String(s || '').split('.'); return p.length === 4 && p.every(x => /^\d{1,3}$/.test(x) && +x <= 255); };
+const devKey = (ip, port) => `${ip}:${port || 5555}`;
+const devAutoName = (d) => ((d.brand || '') + ' ' + (d.model || '')).trim() || d.ip;
+// 排序：置顶优先，其次最近使用（lastSeen 新→旧）
+const devSort = (a) => a.slice().sort((x, y) =>
+  (!!y.pinned - !!x.pinned) || String(y.lastSeen || '').localeCompare(String(x.lastSeen || '')));
+function devRead() {
+  const raw = Array.isArray(state.prefs.devices) ? state.prefs.devices : [];
+  return devSort(raw.filter(d => d && isIPv4(d.ip)).map(d => Object.assign(
+    { name: '', brand: '', model: '', android: '', pinned: false, wireless: false }, d, { port: d.port || 5555 })));
+}
+function devWrite() { state.prefs.devices = _devices; savePrefs(); }
+
+async function devApi(body) {
+  if (!body) return { devices: _devices };
+  const act = String(body.action || '').toLowerCase();
+  const now = new Date().toISOString();
+  if (act === 'add') {
+    const ip = String(body.ip || '').trim();
+    if (!isIPv4(ip)) throw new Error('IP 不是合法的 IPv4');
+    let d = _devices.find(x => devKey(x.ip, x.port) === devKey(ip, body.port));
+    if (!d) {
+      d = { id: now.replace(/\D/g, '') + Math.random().toString(36).slice(2, 6),
+            ip, port: body.port || 5555, brand: body.brand || '', model: body.model || '',
+            android: body.android || '', pinned: false, wireless: body.wireless === true,
+            addedAt: now, lastSeen: now };
+      d.name = body.name || devAutoName(d);
+      _devices.push(d);
+      if (_devices.length > DEV_MAX) _devices = _devices.slice(-DEV_MAX);   // 封顶时丢最久没用过的
+    } else {
+      if (body.brand) d.brand = body.brand;
+      if (body.model) d.model = body.model;
+      if (body.android) d.android = body.android;
+      if (body.name) d.name = body.name;
+      else if (body.brand || body.model) d.name = devAutoName(d);
+      if (typeof body.wireless === 'boolean') d.wireless = body.wireless;   // 明确传入才覆盖（可纠正旧标记）
+      d.lastSeen = now;
+    }
+    _devices = devSort(_devices); devWrite();
+    return { device: d, devices: _devices };
+  }
+  if (act === 'rename' || act === 'pin') {
+    const d = _devices.find(x => x.id === body.id);
+    if (!d) throw new Error('找不到这台设备');
+    if (act === 'rename') { if (typeof body.name === 'string' && body.name.trim()) d.name = body.name.trim().slice(0, 40); }
+    else d.pinned = !!body.pinned;
+    _devices = devSort(_devices); devWrite();
+    return { device: d, devices: _devices };
+  }
+  if (act === 'delete') {
+    const i = _devices.findIndex(x => x.id === body.id);
+    if (i < 0) throw new Error('找不到这台设备');
+    _devices.splice(i, 1); devWrite();
+    return { devices: _devices };
+  }
+  throw new Error('未知操作：' + act);
+}
+
+function devName(d){ return d.name || devAutoName(d); }
+function devLetter(d){ const n = devName(d); return n ? n.trim().charAt(0).toUpperCase() : '盒'; }
+function devAndroid(d){
+  const a = (d.android || '').trim(); if (!a) return '';
+  if (!/^[\d.]+$/.test(a)) return a;                       // 非纯数字（如 Tizen）原样显示
+  const p = a.split('.').slice(0, 2).join('.');            // 7.1.2 → 7.1
+  return p ? `Android ${p}` : '';
+}
+// 品牌 → 图标（assets/brands/）。键是归一化后的品牌名/别名，值才是文件名，
+// 这样 redmi / 小米 / 红米都落到同一张 xiaomi 图上；认不出来才退回字母头像。
+const BRAND_LOGOS = {
+  xiaomi:'xiaomi.svg', mi:'xiaomi.svg', redmi:'xiaomi.svg', 小米:'xiaomi.svg', 红米:'xiaomi.svg',
+  sony:'sony.svg', google:'google.svg', chromecast:'google.svg', samsung:'samsung.svg', lg:'lg.svg',
+  huawei:'huawei.svg', honor:'honor.svg', lenovo:'lenovo.svg', amazon:'amazon.svg', meizu:'meizu.svg',
+  vivo:'vivo.svg', oppo:'oppo.svg', oneplus:'oneplus.svg', asus:'asus.svg',
+  hisense:'hisense.svg', tcl:'tcl.svg', skyworth:'skyworth.svg', coocaa:'coocaa.svg',
+  changhong:'changhong.svg', haier:'haier.svg', letv:'letv.svg', leeco:'letv.svg', 乐视:'letv.svg',
+  philips:'philips.svg', xgimi:'xgimi.svg',
+  sharp:'sharp.png', pptv:'pptv.png', konka:'konka.png', 康佳:'konka.png', dangbei:'dangbei.png', 当贝:'dangbei.png',
+  tmall:'tmall.png', 天猫:'tmall.png', himedia:'himedia.png', onn:'onn.png', toshiba:'toshiba.png', 东芝:'toshiba.png',
+  tencent:'jiguang.png', jiguang:'jiguang.png', 极光:'jiguang.png', 腾讯:'jiguang.png',
+  phicomm:'phicomm.png', 斐讯:'phicomm.png', zidoo:'zidoo.png', 芝杜:'zidoo.png',
+  panasonic:'panasonic.svg', 松下:'panasonic.svg', nvidia:'nvidia.png',
+};
+const brandKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9一-龥]/g, '');
+function brandLogoFile(d){
+  const raw = brandKey((d.brand || '') + ' ' + (d.name || ''));
+  if (!raw) return null;
+  if (BRAND_LOGOS[brandKey(d.brand)]) return BRAND_LOGOS[brandKey(d.brand)];
+  for (const k in BRAND_LOGOS) {
+    const kk = brandKey(k);
+    // 短键（mi、lg）只做全等，否则 mi 会命中 himedia 之类；≥3 字符才允许包含匹配
+    if (kk.length >= 3 && (raw === kk || raw.startsWith(kk) || raw.includes(kk))) return BRAND_LOGOS[k];
+  }
+  return null;
+}
+function devAvatarHtml(d){
+  const logo = brandLogoFile(d);
+  // 图标同样按页面地址取，理由与内置 APK 一致：Pages 形态下桥不发静态文件
+  if (logo) return `<div class="dev-av logo"><img src="${escapeHtml(new URL('assets/brands/' + logo, document.baseURI).href)}" alt="" loading="lazy"></div>`;
+  return `<div class="dev-av" style="background:${hue(d.ip)}">${escapeHtml(devLetter(d))}</div>`;
+}
+function renderDeviceList(){
+  const box = $('#dev-list'); if (!box) return;
+  if (!_devices.length){ box.innerHTML = '<div class="dev-empty">还没有保存的设备。连上任意一台会自动收录，或点下方「＋ 添加新设备」。<br>注意：这份列表只存在<b>当前这个浏览器</b>里，换浏览器或无痕窗口不会有。</div>'; return; }
+  const curIp = (state.connected && state.connectedIp) ? state.connectedIp : '';
+  box.innerHTML = _devices.map(d => {
+    const cur = curIp && d.ip === curIp;
+    const and = devAndroid(d);
+    return `
+    <div class="dev-item${d.pinned ? ' pinned' : ''}${cur ? ' cur' : ''}" data-id="${escapeHtml(d.id)}">
+      <div class="dev-row">
+        ${devAvatarHtml(d)}
+        <div class="dev-info">
+          <div class="dev-name" title="${escapeHtml(devName(d))}">${d.pinned ? '📌 ' : ''}${escapeHtml(devName(d))}${cur ? '<span class="dev-cur">● 已连接</span>' : ''}</div>
+          <div class="dev-sub"><span class="dev-ip">${escapeHtml(d.ip)}</span><span class="dev-ok">已授权·免弹窗</span>${d.wireless ? '<span class="dev-wtag">📶 重启需重开无线调试</span>' : ''}</div>
+          ${and ? `<div class="dev-and">${escapeHtml(and)}</div>` : ''}
+        </div>
+        <span class="dev-conn${cur ? ' off' : ''}">${cur ? '断开' : '连接 ›'}</span>
+        <span class="dev-more" data-menu="1" title="置顶 / 重命名 / 删除">⋮</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+function updateDevBadge(){ const c = $('#dev-count'); if (!c) return; if (_devices.length){ c.textContent = _devices.length; c.hidden = false; } else c.hidden = true; }
+function loadDevices(){ _devices = devRead(); renderDeviceList(); updateDevBadge(); }
+async function devAction(action, payload){
+  try { const j = await devApi(Object.assign({ action }, payload)); if (j.devices) _devices = j.devices; renderDeviceList(); updateDevBadge(); }
+  catch (e) { toast('操作失败：' + e.message, 'err', 3600); }
+}
+function openDevSheet(){
+  const m = $('#dev-modal'); if (!m) return;
+  devAddReset(); loadDevices();
+  const f = $('#dev-found'); if (f) { f.hidden = true; f.innerHTML = ''; }
+  m.hidden = false;
+  // 扫描按钮只在桥真的支持时出现（探测 /scan?probe=1，404 就永远不显示）
+  const btn = $('#dev-scan');
+  if (btn) {
+    if (!_scanning) { btn.classList.remove('busy'); btn.innerHTML = '🔍 扫描局域网'; }
+    tango().then((T) => T.scanAvailable()).then((can) => { btn.hidden = !can; }).catch(() => { btn.hidden = true; });
+  }
+}
+function closeDevSheet(){ const m = $('#dev-modal'); if (m) m.hidden = true; }
+function devAddReset(){ const add = $('#dev-add'), form = $('#dev-addform'), ni = $('#dev-new-ip'); if (form) form.hidden = true; if (add) add.style.display = ''; if (ni) ni.value = ''; }
+async function devAddConnect(){
+  const ni = $('#dev-new-ip'); const ip = ((ni && ni.value) || '').trim();
+  if (!isIPv4(ip)) { toast('请输入合法 IPv4，如 192.168.66.172', 'warn'); if (ni) ni.focus(); return; }
+  $('#device-ip').value = ip; state.ip = ip;
+  await doConnect();
+  if (state.connected) { devAddReset(); closeDevSheet(); loadDevices(); }   // 连上→关弹层+刷新；需配对时 doConnect 已自动弹配对框
+}
+// 连上后按 ip 收录品牌+型号；仅网络连接有 ip，演示/USB 跳过。失败不影响连接
+async function saveConnectedDevice(ipArg, wirelessHint){
+  if (state.demo || !state.connected) return;
+  const ip = ipArg || state.ip || ($('#device-ip') ? $('#device-ip').value.trim() : '');
+  const dev = state.device || {};
+  if (!ip) return;
+  state.ip = ip;
+  // 无线调试判定：不靠"走的哪条连接路径"，直接问设备——Android 11+ 的「无线调试」开关=全局 adb_wifi_enabled=1。
+  // 只有 SDK≥30 才算：Fire TV 等旧系统的 adb_wifi_enabled=1 是持久 tcpip，重启不用重开。
+  let wireless = wirelessHint === true, rel = '';
+  try {
+    const T = await tango();
+    if (!wireless) {
+      const sdk = parseInt((await T.shell('getprop ro.build.version.sdk')).trim(), 10) || 0;
+      const aw = (await T.shell('settings get global adb_wifi_enabled')).trim();
+      wireless = sdk >= 30 && aw === '1';
+    }
+    rel = (await T.shell('getprop ro.build.version.release')).trim();
+  } catch (e) {}
+  try { const j = await devApi({ action: 'add', ip, brand: dev.brand, model: dev.model, wireless, android: rel }); if (j.devices) _devices = j.devices; renderDeviceList(); updateDevBadge(); } catch (e) {}
+}
+async function connectToDevice(d){ $('#device-ip').value = d.ip; state.ip = d.ip; closeDevSheet(); await doConnect(); }
+// ── 扫描局域网 ────────────────────────────────────────────
+// 结果来自两处，合并后按 IP 去重：
+//   ① 桥的 /scan：对本机私网 /24 探一次 5555（需要 BRIDGE_SCAN=1，否则这个接口 404，按钮不出现）
+//   ② 已有的 /discover：mDNS 的 _adb-tls-connect，带 instance 与「这台配过对」的信息
+// /discover 拿不到（桥没带配对组件）时只出 ① 的结果，不报错。
+let _scanning = false;
+function mergeScan(tcp, disc){
+  const byIp = new Map();
+  for (const c of ((disc && disc.connect) || [])) {
+    if (!c.ip) continue;                                  // mdns 解析不到 IP 的条目没法直接连
+    byIp.set(c.ip, { ip: c.ip, port: c.port || 5555, name: c.instance || '', kind: 'mdns', paired: !!c.paired });
+  }
+  for (const d of (tcp.devices || [])) {
+    if (byIp.has(d.ip)) { const e = byIp.get(d.ip); e.tcp5555 = true; }
+    else byIp.set(d.ip, { ip: d.ip, port: d.port || 5555, name: '', kind: 'tcp', paired: false });
+  }
+  return [...byIp.values()];
+}
+async function devScan(){
+  if (_scanning) return;
+  const btn = $('#dev-scan'), hint = $('#dev-scanhint'), found = $('#dev-found');
+  const T = await tango();
+  _scanning = true; if (btn) { btn.classList.add('busy'); btn.innerHTML = '<span class="dev-spin"></span> 扫描中…'; }
+  if (hint) hint.hidden = false; if (found) found.hidden = true;
+  try {
+    const [tcp, disc] = await Promise.all([T.scanLAN(false), T.discoverWireless().catch(() => null)]);
+    if (!tcp.supported) {
+      found.hidden = false;
+      found.innerHTML = '<div class="dev-scanempty">这个桥没有开启局域网扫描（设 <code>BRIDGE_SCAN=1</code> 再重启容器）。</div>';
+      return;
+    }
+    if (tcp.reason) {
+      found.hidden = false;
+      found.innerHTML = '<div class="dev-scanempty">' + escapeHtml(tcp.hint || tcp.reason) + '</div>';
+      return;
+    }
+    renderScanFound(mergeScan(tcp, disc), tcp.discoverable !== false);
+  } catch (e) {
+    if (found) { found.hidden = false; found.innerHTML = '<div class="dev-scanempty">扫描失败：' + escapeHtml(e.message) + '</div>'; }
+  } finally {
+    _scanning = false; if (btn) { btn.classList.remove('busy'); btn.innerHTML = '🔍 重新扫描'; } if (hint) hint.hidden = true;
+  }
+}
+function renderScanFound(list, discoverable){
+  const found = $('#dev-found'); if (!found) return;
+  const saved = new Set(_devices.map(d => d.ip));
+  const rows = (list || []).filter(d => d.ip && !saved.has(d.ip));
+  if (!rows.length){
+    found.hidden = false;
+    found.innerHTML = '<div class="dev-scanempty">' + (discoverable === false
+      ? '当前环境查不到局域网广播（需与设备同网段），而且 5555 上没探到应答。确认盒子已开调试、与本机同网段。'
+      : '没发现新设备。确认盒子已开 USB 调试（或无线调试）、与本机同网段，且已在网络上监听。已收录过的不会再重复出现。') + '</div>';
+    return;
+  }
+  found.hidden = false;
+  found.innerHTML = '<div class="dev-sect">发现的新设备 · ' + rows.length + '</div>' + rows.map(d => {
+    const direct = d.paired || d.kind === 'tcp';
+    const badge = d.paired ? '<span class="dev-ok">已配对 · 可直连</span>'
+      : (d.kind === 'tcp' ? '<span class="dev-ok">5555 应答</span>' : '<span class="dev-wtag">需配对</span>');
+    return `
+    <div class="dev-item" data-sip="${escapeHtml(d.ip)}" data-kind="${escapeHtml(d.kind || '')}" data-paired="${d.paired ? 1 : 0}">
+      <div class="dev-row">
+        <div class="dev-av" style="background:${hue(d.ip)}">${escapeHtml((d.name || d.ip).trim().charAt(0).toUpperCase())}</div>
+        <div class="dev-info"><div class="dev-name">${escapeHtml(d.name || d.ip)}</div>
+          <div class="dev-sub"><span class="dev-ip">${escapeHtml(d.ip)}</span>${badge}</div></div>
+        <span class="dev-conn${direct ? '' : ' pair'}">${direct ? '连接 ›' : '配对 ›'}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+function editDeviceName(item, d){
+  const nameEl = item.querySelector('.dev-name'); if (!nameEl) return;
+  item.classList.add('editing');
+  const wrap = document.createElement('div'); wrap.className = 'dev-edit';
+  const inp = document.createElement('input'); inp.className = 'dev-name-edit'; inp.value = devName(d); inp.maxLength = 40; inp.placeholder = '设备名称';
+  const okBtn = document.createElement('button'); okBtn.type = 'button'; okBtn.className = 'dev-edit-ok'; okBtn.textContent = '确定';
+  const cancelBtn = document.createElement('button'); cancelBtn.type = 'button'; cancelBtn.className = 'dev-edit-cancel'; cancelBtn.textContent = '取消';
+  wrap.appendChild(inp); wrap.appendChild(okBtn); wrap.appendChild(cancelBtn);
+  nameEl.replaceWith(wrap);
+  inp.focus(); inp.select();
+  let done = false;
+  const finish = () => { if (done) return; done = true; renderDeviceList(); };
+  const commit = () => { if (done) return; done = true; const v = inp.value.trim(); if (v) devAction('rename', { id: d.id, name: v }); else renderDeviceList(); };
+  okBtn.addEventListener('click', commit);
+  cancelBtn.addEventListener('click', finish);
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); commit(); } else if (e.key === 'Escape') { e.preventDefault(); finish(); } });
+}
+function bindDevices(){
+  const btn = $('#dev-btn'); if (btn) btn.addEventListener('click', openDevSheet);
+  const x = $('#dev-close'); if (x) x.addEventListener('click', closeDevSheet);
+  const m = $('#dev-modal'); if (m) m.addEventListener('click', e => { if (e.target === m) closeDevSheet(); });
+  const add = $('#dev-add'), form = $('#dev-addform'), cancel = $('#dev-add-cancel'), nc = $('#dev-new-connect'), ni = $('#dev-new-ip');
+  if (add) add.addEventListener('click', () => { add.style.display = 'none'; if (form) form.hidden = false; if (ni) { ni.value = ''; ni.focus(); } });
+  if (cancel) cancel.addEventListener('click', devAddReset);
+  if (nc) nc.addEventListener('click', devAddConnect);
+  if (ni) ni.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); devAddConnect(); } });
+  const box = $('#dev-list');
+  if (box) box.addEventListener('click', e => {
+    const item = e.target.closest('.dev-item'); if (!item) return;
+    const d = _devices.find(x => x.id === item.dataset.id); if (!d) return;
+    if (item.classList.contains('editing')) return;   // 编辑态：只认框内操作，绝不触发连接
+    if (e.target.closest('.dev-more')) {
+      const prev = item.querySelector('.dev-acts'); if (prev) { prev.remove(); return; }
+      const acts = document.createElement('div'); acts.className = 'dev-acts';
+      acts.innerHTML = `<button data-a="pin">${d.pinned ? '取消置顶' : '置顶'}</button><button data-a="rename">重命名</button><button class="danger" data-a="delete">删除</button>`;
+      item.appendChild(acts);
+      acts.addEventListener('click', ev => {
+        const a = ev.target.dataset.a; if (!a) return;
+        if (a === 'pin') devAction('pin', { id: d.id, pinned: !d.pinned });
+        else if (a === 'rename') editDeviceName(item, d);
+        else if (a === 'delete') { if (confirm(`删除设备「${devName(d)}」？`)) devAction('delete', { id: d.id }); }
+      });
+      return;
+    }
+    if (e.target.closest('input,button,a')) return;   // 输入框/按钮不连带连接
+    if (e.target.closest('.dev-row')) connectToDevice(d);
+  });
+  const scan = $('#dev-scan'); if (scan) scan.addEventListener('click', devScan);
+  const fnd = $('#dev-found');
+  if (fnd) fnd.addEventListener('click', e => {
+    const it = e.target.closest('.dev-item'); if (!it) return;
+    const ip = it.dataset.sip; if (!ip) return;
+    // 已配对或 5555 有应答 → 直接连；只有 mDNS 广播的 → 走配对口
+    if (it.dataset.paired === '1' || it.dataset.kind === 'tcp') connectToDevice({ ip });
+    else { closeDevSheet(); showPortDialog(ip, 'NEED_PAIRING'); }
+  });
+}
+
+// ── 文字输入（内置 ADBKeyBoard，GPL-2.0）─────────────────
+const ADBK_PKG = 'com.android.adbkeyboard';
+const ADBK_IME = 'com.android.adbkeyboard/.AdbIME';
+let _tiOrigIme = '';   // 启用前记录的原始输入法，用于恢复
+const b64utf8 = (s) => { const b = new TextEncoder().encode(s); let bin = ''; for (const x of b) bin += String.fromCharCode(x); return btoa(bin); };
+// 内置 APK 从「当前页面」取，不是从桥取：Pages 形态下桥（127.0.0.1:8765）根本不发静态文件
+// （webapp_off.go 的 staticHandler 返回 nil），按 BRIDGE_BASE 拼会 404、按钮点了没反应。
+const adbKeyApkUrl = () => new URL('assets/ADBKeyboard.apk', document.baseURI).href;
+async function tiBroadcast(action, extra) { const T = await tango(); return T.shell(`am broadcast -a ${action}${extra ? ' ' + extra : ''}`); }
+async function tiRefresh(){
+  const box = $('#ti-setup'); if (!box) return;
+  const sh = $('#ti-sh'), sp = $('#ti-sp'), en = $('#ti-enable'), inp = $('#ti-input'),
+        send = $('#ti-send'), paste = $('#ti-paste'), restore = $('#ti-restore'), lbl = $('#ti-imelabel');
+  const lock = () => { inp.disabled = send.disabled = paste.disabled = true; restore.hidden = true; };
+  if (!state.connected){ box.className = 'ti-box ti-setup'; sh.textContent = '未连接设备';
+    sp.textContent = '先连接一台盒子，才能使用文字输入。'; en.style.display = 'none'; lock(); lbl.innerHTML = '当前输入法：<code>—</code>'; return; }
+  const T = await tango();
+  let installed = false, cur = '';
+  try { installed = (await T.shell('pm list packages ' + ADBK_PKG)).includes(ADBK_PKG);
+        cur = (await T.shell('settings get secure default_input_method')).trim(); } catch (e) {}
+  const isAdbk = cur.includes('adbkeyboard');
+  const curLabel = (cur && cur !== 'null') ? cur.split('/').pop() : '系统默认';
+  lbl.innerHTML = '当前输入法：<code>' + escapeHtml(isAdbk ? 'ADBKeyBoard' : curLabel) + '</code>';
+  if (installed && isAdbk){
+    box.className = 'ti-box ti-setup ready'; sh.textContent = '✅ 文字输入已就绪';
+    sp.innerHTML = 'ADBKeyBoard 已是当前输入法，可直接把文字发进电视聚焦的输入框。用完点下方「恢复原输入法」。';
+    en.style.display = 'none'; inp.disabled = send.disabled = paste.disabled = false; restore.hidden = false;
+  } else if (installed){
+    box.className = 'ti-box ti-setup'; sh.textContent = '⚠️ 已安装，但未设为当前输入法';
+    sp.innerHTML = 'ADBKeyBoard 已装，但当前输入法不是它。点「启用」切过去即可发送。';
+    en.style.display = ''; en.textContent = '⚡ 设为当前输入法'; lock();
+  } else {
+    box.className = 'ti-box ti-setup'; sh.textContent = '⚠️ 文字输入未启用';
+    sp.innerHTML = '需要一个极小的输入法 <b>ADBKeyBoard</b>（已内置，约 18 KB，无广告、不联网）。点「启用」会自动安装并设为当前输入法。';
+    en.style.display = ''; en.textContent = '⚡ 一键启用文字输入'; lock();
+  }
+}
+async function tiEnable(btn){
+  if (!state.connected){ toast('未连接设备', 'warn'); return; }
+  const T = await tango(); btn.disabled = true; const old = btn.textContent;
+  try {
+    const cur = (await T.shell('settings get secure default_input_method')).trim();
+    if (cur && cur !== 'null' && !cur.includes('adbkeyboard')) _tiOrigIme = cur;
+    if (!(await T.shell('pm list packages ' + ADBK_PKG)).includes(ADBK_PKG)){
+      btn.textContent = '安装 ADBKeyBoard…';
+      const r = await fetch(adbKeyApkUrl()); if (!r.ok) throw new Error('内置 APK 读取失败 ' + r.status);
+      const file = new File([await r.blob()], 'ADBKeyBoard.apk', { type: 'application/vnd.android.package-archive' });
+      await T.installFile(file);
+    }
+    btn.textContent = '切换输入法…';
+    await T.shell('ime enable ' + ADBK_IME);
+    await T.shell('ime set ' + ADBK_IME);
+    toast('已启用 · 现在可发送文字', 'ok');
+    await sleep(600);        // 等 default_input_method 在设备侧落定，否则立刻查会误判「未就绪」
+  } catch (err){ toast('启用失败：' + err.message, 'err', 4200); }
+  finally { btn.disabled = false; btn.textContent = old; tiRefresh(); }
+}
+async function tiSend(){
+  const v = $('#ti-input').value; if (!v){ toast('请输入文字', 'warn'); return; }
+  try { await tiBroadcast('ADB_INPUT_B64', "--es msg '" + b64utf8(v) + "'"); $('#ti-input').value = ''; toast('已发送', 'ok', 1600); }
+  catch (e){ toast('发送失败：' + e.message, 'err'); }
+}
+// 动作按钮：框里有文字就「先发文字→再触发→清空」一气呵成；空则只触发该动作
+async function tiAction(action, extra){
+  const ta = $('#ti-input'); const v = ta.value;
+  try {
+    if (v) { await tiBroadcast('ADB_INPUT_B64', "--es msg '" + b64utf8(v) + "'"); ta.value = ''; }
+    await tiBroadcast(action, extra);
+    toast('已发送并触发', 'ok', 1400);
+  } catch (e){ toast('失败：' + e.message, 'err'); }
+}
+async function tiRestore(btn){
+  const T = await tango(); btn.disabled = true;
+  try { await T.shell(_tiOrigIme ? ('ime set ' + _tiOrigIme) : 'ime reset'); toast('已恢复原输入法', 'ok'); }
+  catch (e){ toast('恢复失败：' + e.message, 'err', 4200); }
+  finally { btn.disabled = false; tiRefresh(); }
+}
+function bindTextTab(){
+  $('#ti-enable').addEventListener('click', (e) => tiEnable(e.currentTarget));
+  $('#ti-send').addEventListener('click', tiSend);
+  $('#ti-restore').addEventListener('click', (e) => tiRestore(e.currentTarget));
+  $('#ti-clear').addEventListener('click', async () => { $('#ti-input').value = ''; try { await tiBroadcast('ADB_CLEAR_TEXT'); toast('已清空', 'ok', 1400); } catch (e) {} });
+  $('#ti-back').addEventListener('click', async () => { try { await tiBroadcast('ADB_INPUT_CODE', '--ei code 67'); } catch (e) { toast('失败：' + e.message, 'err'); } });
+  $('#ti-selectall').addEventListener('click', async () => { try { await tiBroadcast('ADB_INPUT_TEXT', "--es mcode '4096,29'"); toast('已全选', 'ok', 1200); } catch (e) { toast('失败：' + e.message, 'err'); } });
+  $('#ti-search').addEventListener('click', () => tiAction('ADB_ACTION_SEARCH'));
+  $('#ti-done').addEventListener('click', () => tiAction('ADB_ACTION_DONE'));
+  $('#ti-enter').addEventListener('click', () => tiAction('ADB_INPUT_CODE', '--ei code 66'));
+  $('#ti-paste').addEventListener('click', async () => {
+    try { const txt = await navigator.clipboard.readText(); if (!txt){ toast('剪贴板为空', 'warn'); return; } $('#ti-input').value = txt; await tiSend(); }
+    catch (e){ toast('读剪贴板失败：' + (e.message || '需允许粘贴权限'), 'err', 3600); }
+  });
+}
+
 // ── 日志（一次 logcat -d 抓取；连续流下一步接入）────────
 function bindLog(){
   $('#log-start').onclick=async()=>{ if(!state.connected){toast('未连接设备','warn');return;} if(state.demo){toast('（演示）日志稍后接入','warn');return;}
@@ -862,7 +1275,8 @@ function showInsecureDialog(){
 
 // ── 启动 ───────────────────────────────────────────────
 function boot(){
-  bindProto(); bindHeader(); bindTabs(); bindTabsNav(); bindInstall(); bindApps(); bindRemote(); bindLog(); bindNtpModal(); bindBridgeModal(); bindNews();
+  bindProto(); bindHeader(); bindTabs(); bindTabsNav(); bindInstall(); bindApps(); bindRemote(); bindLog(); bindNtpModal(); bindBridgeModal(); bindNews(); bindDevices(); bindTextTab();
+  loadDevices();          // 必须在 bindProto 之后：state.prefs 是在那里读进来的
   renderGuide();
   renderStatus();
   if (location.search.includes('demo=1')) seedDemo();
