@@ -19,8 +19,16 @@ name: docker-image
 on:
   workflow_dispatch:
     inputs:
+      channel:
+        description: '标签通道：test = 只推 :test，latest 不动（先发这版自己验收）；release = 推 latest + 版本号'
+        type: choice
+        required: true
+        default: 'test'
+        options:
+          - test
+          - release
       version:
-        description: '镜像版本号，如 0.1.0（留空 = 只更新 latest）'
+        description: '镜像版本号，如 0.1.0（仅 release 通道使用；留空 = 只更新 latest）'
         required: false
         default: ''
       push_ghcr:
@@ -72,6 +80,7 @@ jobs:
       - name: Check inputs and secrets
         env:
           VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
           PUSH_GHCR: ${{ inputs.push_ghcr }}
           PUSH_HUB: ${{ inputs.push_hub }}
           HUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -81,13 +90,16 @@ jobs:
             echo "::error::GHCR 与 Docker Hub 都没勾选，没有可推送的目标。"
             exit 1
           fi
+          if [ "$CHANNEL" = "test" ]; then
+            echo "本次是 test 通道：只会推送 :test 标签，latest 与历史版本标签都不会被改动。"
+          fi
           if [ "$PUSH_HUB" = "true" ] && { [ -z "$HUB_USER" ] || [ -z "$HUB_TOKEN" ]; }; then
             echo "::error::需要 Docker Hub 的 Secrets：DOCKERHUB_USERNAME / DOCKERHUB_TOKEN"
             echo "请到仓库 Settings → Secrets and variables → Actions 添加；或取消勾选「是否推 Docker Hub」只发 GHCR。"
             exit 1
           fi
-          # 版本号必须三段 x.y.z
-          if [ -n "$VERSION" ]; then
+          # 版本号必须三段 x.y.z（仅 release 通道会用到）
+          if [ -n "$VERSION" ] && [ "$CHANNEL" = "release" ]; then
             case "${VERSION#v}" in
               [0-9]*.[0-9]*.[0-9]*) : ;;
               *) echo "::error::version 必须是三段 x.y.z（如 0.1.0），收到 '$VERSION'"; exit 1 ;;
@@ -126,6 +138,7 @@ jobs:
         id: tags
         env:
           VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
           PUSH_GHCR: ${{ inputs.push_ghcr }}
           PUSH_HUB: ${{ inputs.push_hub }}
         run: |
@@ -141,6 +154,11 @@ jobs:
           {
             echo "tags<<TAGS_EOF"
             for IMG in $IMAGES; do
+              if [ "$CHANNEL" = "test" ]; then
+                # test 通道：只有 :test。绝不带 latest，否则验收中的镜像会直接推给所有用户
+                echo "$IMG:test"
+                continue
+              fi
               echo "$IMG:latest"
               if [ -n "$V" ]; then
                 echo "$IMG:$V"
@@ -183,7 +201,13 @@ jobs:
           TAGS: ${{ steps.tags.outputs.tags }}
         run: |
           {
-            echo "## 镜像已发布"
+            if printf '%s' "$TAGS" | grep -q ':test'; then
+              echo "## 镜像已构建（test 通道，latest 未改动）"
+            else
+              echo "## 镜像已发布"
+            fi
+            echo ""
+            echo '验收时用下面这个镜像地址（test 通道记得给 verify 脚本传 REF）：'
             echo ""
             echo '```'
             printf '%s\n' $TAGS
