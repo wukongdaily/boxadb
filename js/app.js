@@ -561,7 +561,7 @@ function renderDiag(){
   const box = $('#diag'); if (!box) return;
   box.hidden = false;
   const T = window.__boxadbDiag;
-  Promise.resolve(T && T()).then(d => {
+  Promise.resolve(T && T()).then(async d => {
     const lines = [
       '桥地址：' + (d.bridge || '—'),
       '目标：' + (d.target || '未发起'),
@@ -569,6 +569,18 @@ function renderDiag(){
       '原文：' + (d.detail || '—'),
       '固定端口(tcpip)：' + (d.tcpip || '未执行'),
     ];
+    try {
+      const M = await import('./mirror.js');
+      const m = M.getMirrorDiag();
+      if (m.startedAt) {
+        const up = Math.round((Date.now() - m.startedAt) / 1000);
+        lines.push('── 投屏 ──',
+          '状态：' + (m.running ? '运行中' : '已停') + ' · scid=' + m.scid + ' · 已跑 ' + up + 's',
+          '收到字节：' + m.bytes + ' · 喂解码 ' + m.fed + ' 帧 · 配置包 ' + m.config,
+          '解出画面：' + m.decoded + ' 帧',
+          '最后错误：' + (m.lastErr || '无'));
+      } else lines.push('投屏：未用过');
+    } catch {}
     box.textContent = lines.join('\n');
   }).catch(() => { box.textContent = '诊断数据读取失败'; });
 }
@@ -1219,6 +1231,91 @@ function bindLang(){
   if (mq && mq.addEventListener) mq.addEventListener('change', () => { if (themeId() === 'system') applyTheme('system'); });
 }
 
+
+// ── 实时画面（scrcpy 视频 + WebCodecs；按键走现成 keyevent）──
+let _mv = null, _mvM = null;
+async function mirror() { if (!_mvM) _mvM = await import('./mirror.js'); return _mvM; }
+function mvState(text, cls) { const el = $('#mv-state'); if (!el) return; el.textContent = text; el.classList.remove('on','busy'); if (cls) el.classList.add(cls); }
+async function mvSendKey(code) {
+  if (!state.connected) { toast(t('rm.notConn'), 'warn'); return; }
+  // 投屏中优先走 scrcpy 控制通道（直注，跟手）；没在投屏才退回 keyevent
+  if (_mv) { const M = await mirror(); if (M.mirrorKey(code)) return; }
+  try { const T = await tango(); await T.keyevent(code); } catch (err) { toast(t('rm.keyFail') + err.message, 'err'); }
+}
+function mvDraw(frame) {
+  const cv = $('#mv-canvas'); if (!cv) { try { frame.close(); } catch {} return; }
+  if (cv.width !== frame.displayWidth || cv.height !== frame.displayHeight) { cv.width = frame.displayWidth; cv.height = frame.displayHeight; }
+  cv.getContext('2d').drawImage(frame, 0, 0);
+  try { frame.close(); } catch {}
+}
+async function mvStart() {
+  if (!state.connected) { toast(t('rm.notConn'), 'warn'); return; }
+  $('#mv-start').disabled = true;
+  mvState(t('mv.connecting'), 'busy');
+  try {
+    const M = await mirror();
+    _mv = await M.startMirror({ quality: state.prefs.mvq || 'std',
+      onFrame: mvDraw,
+      onInfo: (i) => { if (i.width) mvState(i.width + '×' + i.height + ' @' + i.name, 'on'); },
+      onStats: (st) => { const f = $('#mv-fps'); if (f) f.textContent = st.fps + ' fps · ' + st.kbps + ' kbps'; },
+      onLog: (m) => toast(m, 'info'),
+    });
+    $('#mv-stage').classList.add('live');
+    $('#mv-start').classList.add('hidden'); $('#mv-stop').classList.remove('hidden');
+    mvState(t('mv.live'), 'on');
+  } catch (err) {
+    mvState(t('mv.idle')); $('#mv-start').disabled = false;
+    toast(t('mv.fail') + err.message, 'err');
+  }
+}
+async function mvStop() {
+  try { if (_mv) await _mv.stop(); } catch {}
+  _mv = null;
+  $('#mv-stage').classList.remove('live');
+  $('#mv-stop').classList.add('hidden'); $('#mv-start').classList.remove('hidden'); $('#mv-start').disabled = false;
+  const f = $('#mv-fps'); if (f) f.textContent = '';
+  mvState(t('mv.idle'));
+}
+function bindMirror() {
+  if (DIAG) setInterval(renderDiag, 2000);   // 诊断模式下让投屏计数实时刷
+  $('#mv-start').addEventListener('click', mvStart);
+  $('#mv-stop').addEventListener('click', mvStop);
+  $('#mv-qsend').addEventListener('click', mvQuickSend);
+  const qs = $('#mv-quality');
+  if (qs) { qs.value = state.prefs.mvq || 'std'; qs.addEventListener('change', () => { state.prefs.mvq = qs.value; savePrefs(); }); }
+  $('#mv-qtext').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); mvQuickSend(); } });
+  $$('#view-mirror .mv-pad .rkey').forEach(btn => btn.addEventListener('click', async () => {
+    btn.classList.add('flash'); setTimeout(() => btn.classList.remove('flash'), 120);
+    await mvSendKey(btn.dataset.key);
+  }));
+  // 键盘直接操作：只在画面页、且焦点不在输入框时接管
+  document.addEventListener('keydown', (e) => {
+    if (!_mv) return;
+    const tag = (document.activeElement && document.activeElement.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (!document.querySelector('#view-mirror:not(.hidden)')) return;
+    const map = { ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Enter: 23, NumpadEnter: 23, Backspace: 4, ' ': 66, Escape: 4 };
+    const code = map[e.key];
+    if (code === undefined) return;
+    e.preventDefault();
+    mvSendKey(String(code));
+  });
+}
+
+async function mvQuickSend(){
+  const v = ($('#mv-qtext').value || '').trim();
+  if (!v) return;
+  if (!state.connected) { toast(t('rm.notConn'), 'warn'); return; }
+  const btn = $('#mv-qsend'); btn.disabled = true;
+  try {
+    const T = await tango();
+    const ime = (await T.shell('settings get secure default_input_method')).trim();
+    if (!/adbkeyboard/i.test(ime)) { toast(t('mv.qnotIme'), 'info'); await tiEnable(btn); }
+    await tiBroadcast('ADB_INPUT_B64', "--es msg '" + b64utf8(v) + "'");
+    $('#mv-qtext').value = ''; toast(t('ti.sent'), 'ok', 1500);
+  } catch (e) { toast(t('mv.fail') + e.message, 'err'); }
+  finally { btn.disabled = false; }
+}
 // ── 外网访问口令 ──────────────────────────────────────────
 // 判定全在桥那边（看 TCP 来源）。这里只负责三件事：开局问一次状态、
 // 该拦的时候弹框、以及顶栏那颗可以主动锁回去的胶囊。
@@ -1501,7 +1598,7 @@ function boot(){
   bindProto(); bindHeader();          // 语言存在 state.prefs 里，而 prefs 是 bindHeader 读的，必须在它之后
   initLang(state.prefs.lang); bindLang();
   applyTheme(state.prefs.theme || 'default'); renderThemeMenu();
-  bindTabs(); bindTabsNav(); bindInstall(); bindApps(); bindRemote(); bindLog(); bindNtpModal(); bindBridgeModal(); bindNews(); bindDevices(); bindTextTab(); bindGate();
+  bindTabs(); bindTabsNav(); bindInstall(); bindApps(); bindRemote(); bindLog(); bindNtpModal(); bindBridgeModal(); bindNews(); bindDevices(); bindTextTab(); bindMirror(); bindGate();
   applyLang();            // 静态文案先按当前语言刷一遍，再渲染动态部分
   loadDevices();          // 同样要在 bindHeader 之后：设备列表读的是 state.prefs.devices
   gateCheck();            // 问一次「这台是不是要口令」，局域网来源不会看到任何变化

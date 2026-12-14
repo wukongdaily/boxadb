@@ -234,6 +234,14 @@ try {
   ok(sU.body.includes("new URL('assets/ADBKeyboard.apk', document.baseURI)"),
     '内置 APK 按页面地址取（Pages 形态桥不发静态文件，按 BRIDGE_BASE 拼会 404）');
   ok(!/存 NAS|手机\/电脑共用/.test(s1b.body), '设备列表文案不承诺跨端（本机 localStorage 存储）');
+  const sSc = await get(P_SERVER, '/assets/scrcpy-server');
+  const scLen = Number(sSc.headers && (sSc.headers['content-length'] || sSc.headers['Content-Length'] || 0));
+  ok(sSc.status === 200 && scLen > 700000, `/assets/scrcpy-server 200 且完整（Content-Length ${scLen}）`);
+  const sMv = await get(P_SERVER, '/js/mirror.js');
+  ok(sMv.status === 200 && sMv.body.includes('startMirror'), '/js/mirror.js 打进产物');
+  ok(/data-view="mirror"/.test(s1b.body) && /id="view-mirror"/.test(s1b.body), '实时画面 tab 与面板都在');
+  ok(sMv.body.includes("new URL('assets/scrcpy-server', document.baseURI)"),
+    'scrcpy 服务端按页面地址取（和内置 APK 同一条教训）');
   const sBr = await get(P_SERVER, '/assets/brands/xiaomi.svg');
   ok(sBr.status === 200 && /svg/.test(sBr.headers['content-type'] || ''), '品牌图标可取（svg MIME）→ 设备列表不会全是字母方块');
   ok(sU.body.includes('const BRAND_LOGOS = {'), 'app.js 有品牌→图标映射（含 redmi→xiaomi 这类别名）');

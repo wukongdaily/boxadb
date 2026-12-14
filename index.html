@@ -93,6 +93,7 @@
         <button class="tab" data-view="device" data-i18n="tab.device">📺 设备信息</button>
         <button class="tab" data-view="install" data-i18n="tab.install">📦 安装应用</button>
         <button class="tab" data-view="text" data-i18n="tab.text">⌨️ 文字输入</button>
+        <button class="tab" data-view="mirror" data-i18n="tab.mirror">📡 实时画面</button>
         <button class="tab" data-view="terminal"><svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg><span data-i18n="tab.terminal">ADB 终端</span></button>
         <button class="tab" data-view="apps" data-i18n="tab.apps">🗂 应用管理</button>
         <button class="tab" data-view="remote" data-i18n="tab.remote">🎮 遥控器</button>
@@ -183,6 +184,50 @@
       </div>
 
       <p class="ti-credit" data-i18n="ti.credit">文字输入基于开源 <b>ADBKeyBoard</b>（GPL-2.0，© senzhk），已内置于本应用。</p>
+    </section>
+
+    <!-- 实时画面（scrcpy 视频流 + WebCodecs） -->
+    <section class="panel hidden" id="view-mirror">
+      <div class="panel-head">
+        <h2 data-i18n="mv.title">实时画面</h2>
+        <p class="muted" data-i18n="mv.sub">把盒子屏幕投到浏览器里，用方向键操作。1080p / 30fps，画面走本机桥接，不出局域网。</p>
+      </div>
+      <div class="mv-bar">
+        <button class="btn primary" id="mv-start" data-i18n="mv.start">开始投屏</button>
+        <button class="btn hidden" id="mv-stop" data-i18n="mv.stop">停止</button>
+        <span class="pill" id="mv-state" data-i18n="mv.idle">未开始</span>
+        <span class="mv-fps" id="mv-fps"></span>
+        <select id="mv-quality" class="mv-qsel" title="画质">
+          <option value="std" data-i18n="mv.qStd">标准 1080p/30</option>
+          <option value="soft" data-i18n="mv.qSoft">流畅 720p/15</option>
+        </select>
+      </div>
+      <div class="mv-wrap">
+        <div class="mv-stage" id="mv-stage">
+          <canvas id="mv-canvas" width="1280" height="720"></canvas>
+          <div class="mv-empty" id="mv-empty" data-i18n="mv.empty">画面会出现在这里</div>
+        </div>
+        <div class="mv-side">
+          <div class="mv-pad">
+            <button class="rkey" data-key="19" title="↑">▲</button>
+            <button class="rkey" data-key="21" title="←">◀</button>
+            <button class="rkey mv-ok" data-key="23" data-i18n="mv.ok">确定</button>
+            <button class="rkey" data-key="22" title="→">▶</button>
+            <button class="rkey" data-key="20" title="↓">▼</button>
+            <button class="rkey wide" data-key="4" data-i18n="mv.back">返回</button>
+            <button class="rkey wide" data-key="3" data-i18n="mv.home">主页</button>
+            <button class="rkey wide" data-key="26" data-i18n="mv.power">电源</button>
+            <button class="rkey" data-key="24" title="Vol +">＋</button>
+            <button class="rkey" data-key="25" title="Vol −">－</button>
+          </div>
+          <div class="mv-quick">
+            <input id="mv-qtext" type="text" data-i18n-ph="mv.qph" placeholder="输入片名，直接发到电视…">
+            <button class="btn primary" id="mv-qsend" data-i18n="mv.qsend">发送</button>
+          </div>
+        </div>
+      </div>
+      <p class="mv-note" data-i18n="mv.note">首次使用会自动向盒子推送开源组件 scrcpy 的服务端（Apache-2.0，约 716 KB，存 /data/local/tmp，可随时删除）。延迟约 0.1–0.2 秒，适合看画面 + 遥控，不适合游戏。键盘方向键 / 回车 / 退格 / 空格可直接操作。</p>
+      <p class="mv-note mv-drm" data-i18n="mv.drmNote">提示：YouTube / 奈飞等受 DRM 保护的画面本来就采不到（黑屏属正常，桌面版 scrcpy 也一样）。</p>
     </section>
 
     <!-- 应用管理 -->

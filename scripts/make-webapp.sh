@@ -34,6 +34,8 @@ if command -v rsync >/dev/null 2>&1; then
   rsync -a assets/logo.png webapp/assets/logo.png
   # 文字输入用的内置输入法（GPL-2.0 原样内置）+ 它的许可全文，前端直接 fetch 这个路径
   rsync -a assets/ADBKeyboard.apk assets/ADBKeyboard-GPL-2.0.txt assets/ADBKeyboard-NOTICE.txt webapp/assets/
+  # 实时画面用的 scrcpy 服务端（Apache-2.0 原样内置，前端 fetch 后经 adb 推到盒子）
+  rsync -a assets/scrcpy-server assets/scrcpy-Apache-2.0.txt webapp/assets/
   # 设备列表的品牌图标（整个目录，前端按 assets/brands/<文件> 取）
   rsync -a --delete assets/brands/ webapp/assets/brands/
 else
@@ -48,6 +50,7 @@ else
   done
   cp -f assets/logo.png webapp/assets/logo.png
   cp -f assets/ADBKeyboard.apk assets/ADBKeyboard-GPL-2.0.txt assets/ADBKeyboard-NOTICE.txt webapp/assets/
+  cp -f assets/scrcpy-server assets/scrcpy-Apache-2.0.txt webapp/assets/
   mkdir -p webapp/assets/brands
   cp -f assets/brands/* webapp/assets/brands/
 fi
@@ -55,7 +58,7 @@ fi
 # 产物自检：避免半套前端被嵌进二进制
 # 两份 changelog 都要在：网页版读 changelog.json，NAS 版读 changelog-docker.json
 # ADBKeyboard.apk 少了不会报错、只会让「文字输入」点了没反应，所以必须在这里拦住
-for f in webapp/index.html webapp/js/app.js webapp/js/tango.js webapp/js/vendor/adb.js webapp/css/style.css webapp/assets/logo.png webapp/assets/ADBKeyboard.apk webapp/assets/brands/xiaomi.svg webapp/changelog.json webapp/changelog-docker.json; do
+for f in webapp/index.html webapp/js/app.js webapp/js/tango.js webapp/js/vendor/adb.js webapp/css/style.css webapp/assets/logo.png webapp/assets/ADBKeyboard.apk webapp/assets/scrcpy-server webapp/js/mirror.js webapp/assets/brands/xiaomi.svg webapp/changelog.json webapp/changelog-docker.json; do
   [ -f "$f" ] || { echo "make-webapp: 缺少 $f（changelog 由 scripts/make-changelog.mjs 从 CHANGELOG*.md 生成）" >&2; exit 1; }
 done
 

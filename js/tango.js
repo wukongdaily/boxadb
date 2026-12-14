@@ -348,6 +348,10 @@ export async function bridgeAlive() {
   catch { return false; }
 }
 
+// ── 实时画面（mirror.js）需要的两个底层口子 ──
+export function adbHandle(){ return handle ? handle.adb : null; }
+export async function pushFileToDevice(path, bytes){ await pushBytes(path, bytes); }
+
 export async function shell(cmd) {
   const a = requireAdb();
   const sp = a.subprocess?.shellProtocol;

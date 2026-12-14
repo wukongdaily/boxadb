@@ -50,3 +50,10 @@ Docker 形态直接使用 `node:24-alpine` 基座镜像。两者各自遵循 Nod
 **指示性合理使用**方式展示，用于**标识用户设备的品牌**，不代表任何官方授权、赞助或隶属关系；
 本项目不修改其样式，也不将其用作本项目自身的标识。如相关权利人要求移除对应图标，请提 Issue，
 我们会及时下架。
+
+## scrcpy-server（实时画面）
+
+- 项目：Genymobile/scrcpy（服务端组件 `scrcpy-server`，v5.1，原样内置未修改）
+- 许可：Apache License 2.0（全文见 `assets/scrcpy-Apache-2.0.txt`）
+- 用途：浏览器端「实时画面」通过既有 ADB 连接拉起该服务端获取 H.264 视频流，
+  由 WebCodecs 解码显示；版权归 Romain Vimont 及贡献者。
